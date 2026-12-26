@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import segno
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import ExamAttempt, JobPosting, UserProfile
@@ -82,7 +82,19 @@ def upsert_profile(db: Session, payload) -> Dict:
     if payload.profile_id:
         prof = db.get(UserProfile, payload.profile_id)
     if prof is None:
-        prof = db.scalar(select(UserProfile).where(UserProfile.email == email_clean))
+        prof = db.scalar(select(UserProfile).where(func.lower(UserProfile.email) == email_clean))
+    else:
+        owner = db.scalar(
+            select(UserProfile).where(
+                func.lower(UserProfile.email) == email_clean,
+                UserProfile.id != prof.id,
+            )
+        )
+        if owner is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="هذا البريد الإلكتروني مستخدم بالفعل لحساب آخر.",
+            )
 
     edu_label = payload.education_label.strip() or EDU_MAP.get(payload.education_code, "")
     clean_skills = []

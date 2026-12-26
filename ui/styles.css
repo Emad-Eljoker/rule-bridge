@@ -3455,6 +3455,45 @@ svg.segno-qr {
   margin-bottom: 2px;
 }
 
+.pass-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pass-input-wrap input {
+  width: 100%;
+  padding-inline-end: 44px;
+}
+.pass-toggle-btn {
+  position: absolute;
+  inset-inline-end: 6px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.pass-toggle-btn:hover {
+  background: var(--surface-3);
+  color: var(--primary, #1d4ed8);
+}
+.pass-kbd-warn {
+  margin-top: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--warn-soft);
+  border: 1px solid #fde68a;
+  color: var(--warn);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.pass-kbd-warn[hidden] { display: none; }
+
 .hero-box.admin-hero {
   background: linear-gradient(135deg, #0f172a 0%, #312e81 52%, #1d4ed8 100%);
 }

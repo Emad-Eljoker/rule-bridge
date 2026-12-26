@@ -105,6 +105,7 @@
     "bookmark": '<path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
     "bell": '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     "eye": '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    "eye-off": '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
     "log-in": '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
     "log-out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
     "lock": '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -2707,7 +2708,11 @@
           </div>
           <div class="field full">
             <label for="al-pass">كلمة المرور *</label>
-            <input id="al-pass" type="password" dir="ltr" required minlength="6" autocomplete="current-password" placeholder="••••••••" />
+            <div class="pass-input-wrap">
+              <input id="al-pass" type="password" dir="ltr" required minlength="6" autocomplete="current-password" placeholder="••••••••" data-pass-watch="1" />
+              <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="al-pass" aria-label="إظهار كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye", 16)}</button>
+            </div>
+            <div class="pass-kbd-warn" data-pass-warn="al-pass" hidden></div>
           </div>
         </div>
         <div style="margin-top:16px">
@@ -2773,7 +2778,11 @@
           </div>
           <div class="field">
             <label for="ar-pass">كلمة المرور (6 أحرف على الأقل) *</label>
-            <input id="ar-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="اختر كلمة مرور قوية" />
+            <div class="pass-input-wrap">
+              <input id="ar-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="اختر كلمة مرور قوية" data-pass-watch="1" />
+              <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="ar-pass" aria-label="إظهار كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye", 16)}</button>
+            </div>
+            <div class="pass-kbd-warn" data-pass-warn="ar-pass" hidden></div>
           </div>
           <div class="field">
             <label for="ar-phone">رقم الهاتف</label>
@@ -3042,7 +3051,7 @@
                       </button>
                     </div>
                     <button type="button" class="btn ghost sm" data-action="admin-reset-password"
-                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}">
+                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}" data-user-email="${esc(u.email)}">
                       ${svgIcon("key", 14)} تغيير كلمة المرور
                     </button>
                     <button type="button" class="btn ${u.is_active ? "danger-soft" : "ok"} sm"
@@ -3050,7 +3059,7 @@
                       ${svgIcon(u.is_active ? "x-circle" : "check-circle", 14)} ${u.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}
                     </button>` : `
                     <button type="button" class="btn ghost sm" data-action="admin-reset-password"
-                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}">
+                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}" data-user-email="${esc(u.email)}">
                       ${svgIcon("key", 14)} تغيير كلمة مروري
                     </button>`}
                 </div>
@@ -3349,7 +3358,11 @@
               </div>
               <div class="field">
                 <label for="acu-pass">كلمة المرور (6 أحرف فأكثر) *</label>
-                <input id="acu-pass" type="password" dir="ltr" required minlength="6" placeholder="كلمة مرور قوية" />
+                <div class="pass-input-wrap">
+                  <input id="acu-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="كلمة مرور قوية" data-pass-watch="1" />
+                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="acu-pass" aria-label="إظهار كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye", 16)}</button>
+                </div>
+                <div class="pass-kbd-warn" data-pass-warn="acu-pass" hidden></div>
               </div>
               <div class="field">
                 <label for="acu-role">الصلاحية *</label>
@@ -3410,16 +3423,35 @@
     }
   }
 
-  function openAdminResetPasswordModal(userId, userName) {
+  function openAdminResetPasswordModal(userId, userName, userEmail) {
     $("#modal-root").innerHTML = `
       <div class="modal-back" data-modal-backdrop="1">
         <div class="modal">
           <h3>${svgIcon("key", 18)} تحديث كلمة المرور — ${esc(userName || userId)}</h3>
-          <p class="small muted" style="margin:0 0 14px">أدخل كلمة المرور الجديدة (6 أحرف على الأقل) ليتم تشفيرها وحفظها فورًا في قاعدة البيانات.</p>
-          <form id="admin-reset-pass-form">
-            <div class="field">
-              <label for="arp-pass">كلمة المرور الجديدة *</label>
-              <input id="arp-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="أدخل كلمة مرور قوية" />
+          ${userEmail ? `
+            <div class="admin-modal-summary" style="margin:8px 0 12px;align-items:center;justify-content:space-between">
+              <span><b>البريد المستخدم لتسجيل الدخول:</b> <span dir="ltr" class="code-ltr">${esc(userEmail)}</span></span>
+              <button type="button" class="btn xs soft" data-action="copy-text" data-copy="${esc(userEmail)}">${svgIcon("copy", 13)} نسخ البريد</button>
+            </div>` : ""}
+          <p class="small muted" style="margin:0 0 14px">أدخل كلمة المرور الجديدة (6 أحرف على الأقل — يفضّل بالإنجليزية). اضغط أيقونة العين للتأكد مما تكتبه قبل الحفظ.</p>
+          <form id="admin-reset-pass-form" autocomplete="off">
+            <div class="form-grid">
+              <div class="field full">
+                <label for="arp-pass">كلمة المرور الجديدة *</label>
+                <div class="pass-input-wrap">
+                  <input id="arp-pass" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="مثال: Emad@2026" data-pass-watch="1" />
+                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass" aria-label="إخفاء كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
+                </div>
+                <div class="pass-kbd-warn" data-pass-warn="arp-pass" hidden></div>
+              </div>
+              <div class="field full">
+                <label for="arp-pass-confirm">تأكيد كلمة المرور الجديدة *</label>
+                <div class="pass-input-wrap">
+                  <input id="arp-pass-confirm" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="أعد كتابة نفس كلمة المرور للتأكيد" data-pass-watch="1" />
+                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass-confirm" aria-label="إخفاء تأكيد كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
+                </div>
+                <div class="pass-kbd-warn" data-pass-warn="arp-pass-confirm" hidden></div>
+              </div>
             </div>
             <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
               <button class="btn" type="submit">${svgIcon("check", 15)} حفظ كلمة المرور الجديدة</button>
@@ -3433,15 +3465,26 @@
     if (form) {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const p1 = $("#arp-pass").value;
+        const p2 = $("#arp-pass-confirm").value;
+        if (p1 !== p2) {
+          toast("كلمتا المرور غير متطابقتين — يرجى التأكد من تطابقهما.", "err");
+          return;
+        }
+        if (p1.trim().length < 6) {
+          toast("كلمة المرور يجب أن تكون 6 أحرف حقيقية على الأقل بدون مسافات فارغة.", "err");
+          return;
+        }
         const btn = $("button[type='submit']", form);
         btn.disabled = true;
         try {
           await api(`/api/admin/users/${encodeURIComponent(userId)}`, {
             method: "PATCH",
-            body: { new_password: $("#arp-pass").value },
+            body: { new_password: p1 },
           });
           $("#modal-root").innerHTML = "";
-          toast("تم تحديث كلمة المرور بنجاح!", "ok");
+          toast("تم تحديث كلمة المرور وحفظها بنجاح! يمكنك تسجيل الدخول بها الآن.", "ok");
+          render();
         } catch (err) {
           btn.disabled = false;
           toast(err.message, "err");
@@ -7340,9 +7383,20 @@
       return;
     }
 
+    if (action === "toggle-pass-vis") {
+      const tid = target.dataset.targetId;
+      const inp = tid ? $("#" + tid) : null;
+      if (!inp) return;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      target.innerHTML = svgIcon(show ? "eye-off" : "eye", 16);
+      target.setAttribute("aria-label", show ? "إخفاء كلمة المرور" : "إظهار كلمة المرور");
+      return;
+    }
+
     if (action === "admin-reset-password") {
       const uid = target.dataset.userId;
-      if (uid) openAdminResetPasswordModal(uid, target.dataset.userName || "");
+      if (uid) openAdminResetPasswordModal(uid, target.dataset.userName || "", target.dataset.userEmail || "");
       return;
     }
 
@@ -7522,6 +7576,27 @@
         toast(err.message, "err");
       }
       return;
+    }
+  });
+
+  // تنبيه فوري عند الكتابة بالعربية أو بمسافات غير مقصودة داخل حقول كلمة المرور
+  document.addEventListener("input", (event) => {
+    const inp = event.target;
+    if (!inp || !inp.dataset || inp.dataset.passWatch !== "1" || !inp.id) return;
+    const warn = $(`[data-pass-warn="${inp.id}"]`);
+    if (!warn) return;
+    const val = inp.value || "";
+    const hasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(val);
+    const hasEdgeSpace = val.length > 0 && (val !== val.trim());
+    if (hasArabic) {
+      warn.hidden = false;
+      warn.textContent = "تنبيه: لوحة المفاتيح بالعربية حاليًا — تأكد من التحويل للإنجليزية (Alt+Shift) أو اضغط أيقونة العين لرؤية ما تكتبه.";
+    } else if (hasEdgeSpace) {
+      warn.hidden = false;
+      warn.textContent = "تنبيه: توجد مسافة في بداية أو نهاية كلمة المرور — تأكد منها قبل الحفظ أو الدخول.";
+    } else {
+      warn.hidden = true;
+      warn.textContent = "";
     }
   });
 

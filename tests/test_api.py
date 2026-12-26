@@ -2222,10 +2222,43 @@ def test_v42_rbac_mandatory_auth_gate_and_admin_command_center(monkeypatch):
     relogin = client.post("/api/auth/login", json={"email": "kareem.v42@test.eg", "password": "User@12345"})
     assert relogin.status_code == 403
 
-    # إعادة تفعيل وترقية الصلاحية إلى recruiter + تصدير Excel CSV
-    react = client.patch(f"/api/admin/users/{user_id}", headers=a_hdr, json={"is_active": True, "role": "recruiter"})
+    # إعادة تفعيل وترقية الصلاحية إلى recruiter + تغيير كلمة المرور من الأدمن والتحقق الفوري من الدخول الجديد
+    react = client.patch(
+        f"/api/admin/users/{user_id}",
+        headers=a_hdr,
+        json={"is_active": True, "role": "recruiter", "new_password": "NewPass@2026"},
+    )
     assert react.status_code == 200
     assert react.json()["role"] == "recruiter"
+    assert client.post("/api/auth/login", json={"email": "kareem.v42@test.eg", "password": "User@12345"}).status_code == 401
+    new_login = client.post("/api/auth/login", json={"email": "  KAREEM.V42@TEST.EG ", "password": "NewPass@2026"})
+    assert new_login.status_code == 200
+
+    # تغيير كلمة مرور الأدمن نفسه لا يُلغى حتى لو كان RULEBRIDGE_ADMIN_PASSWORD مضبوطًا في البيئة
+    monkeypatch.setenv("RULEBRIDGE_ADMIN_PASSWORD", "Admin@RuleBridge2026")
+    adm_pwd = client.patch(
+        "/api/admin/users/USR-ADMIN-ROOT",
+        headers=a_hdr,
+        json={"new_password": "SuperAdmin@2026"},
+    )
+    assert adm_pwd.status_code == 200
+    assert client.post("/api/auth/login", json={"email": "admin@rulebridge.eg", "password": "Admin@RuleBridge2026"}).status_code == 401
+    adm_new_login = client.post("/api/auth/login", json={"email": "admin@rulebridge.eg", "password": "SuperAdmin@2026"})
+    assert adm_new_login.status_code == 200
+    # إعادة كلمة مرور الأدمن للافتراضية لسلامة أي اختبارات لاحقة
+    client.patch(
+        "/api/admin/users/USR-ADMIN-ROOT",
+        headers={"Authorization": f"Bearer {adm_new_login.json()['token']}"},
+        json={"new_password": "Admin@RuleBridge2026"},
+    )
+
+    # منع تكرار البريد الإلكتروني عبر تحديث الملف الشخصي
+    dup_prof = client.post(
+        "/api/profiles",
+        headers=a_hdr,
+        json={"profile_id": user_id, "full_name": "كريم يوسف", "email": "admin@rulebridge.eg"},
+    )
+    assert dup_prof.status_code == 409
 
     csv_resp = client.get("/api/admin/export-users-csv", headers=a_hdr)
     assert csv_resp.status_code == 200

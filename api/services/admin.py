@@ -326,6 +326,8 @@ def admin_update_user(db: Session, user_id: str, payload, admin_user: UserProfil
         pwd_hash, pwd_salt = hash_password(payload.new_password)
         target.password_hash = pwd_hash
         target.password_salt = pwd_salt
+        if target.id != admin_user.id:
+            db.execute(delete(UserSession).where(UserSession.user_id == target.id))
         changes.append("تحديث كلمة المرور")
 
     if changes:

@@ -17,7 +17,7 @@ from datetime import timedelta
 from typing import Dict, List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..auth import extract_bearer_token, generate_session_token, hash_password, verify_password
@@ -101,7 +101,7 @@ def ensure_demo_accounts(db: Session) -> None:
     changed = False
     seed_list = [_admin_seed_spec()] + list(DEMO_ACCOUNTS)
     for acc in seed_list:
-        existing = db.scalar(select(UserProfile).where(UserProfile.email == acc["email"]))
+        existing = db.scalar(select(UserProfile).where(func.lower(UserProfile.email) == acc["email"]))
         if existing is None:
             existing = db.get(UserProfile, acc["id"])
         if existing is None:
@@ -144,13 +144,6 @@ def ensure_demo_accounts(db: Session) -> None:
                 if os.environ.get("RULEBRIDGE_ADMIN_EMAIL") and existing.email != acc["email"]:
                     existing.email = acc["email"]
                     changed = True
-                if os.environ.get("RULEBRIDGE_ADMIN_PASSWORD") and not verify_password(
-                    acc["password"], existing.password_hash, existing.password_salt
-                ):
-                    pwd_hash, pwd_salt = hash_password(acc["password"])
-                    existing.password_hash = pwd_hash
-                    existing.password_salt = pwd_salt
-                    changed = True
     if changed:
         db.commit()
 
@@ -174,7 +167,7 @@ def _format_auth_user(db: Session, user: UserProfile) -> Dict:
 def register_user(db: Session, payload) -> Dict:
     ensure_demo_accounts(db)
     email_clean = payload.email.strip().lower()
-    existing = db.scalar(select(UserProfile).where(UserProfile.email == email_clean))
+    existing = db.scalar(select(UserProfile).where(func.lower(UserProfile.email) == email_clean))
     if existing is not None and existing.password_hash:
         raise HTTPException(
             status_code=409,
@@ -282,7 +275,7 @@ def register_user(db: Session, payload) -> Dict:
 def login_user(db: Session, payload) -> Dict:
     ensure_demo_accounts(db)
     email_clean = payload.email.strip().lower()
-    user = db.scalar(select(UserProfile).where(UserProfile.email == email_clean))
+    user = db.scalar(select(UserProfile).where(func.lower(UserProfile.email) == email_clean))
     if user is None or not verify_password(payload.password, user.password_hash, user.password_salt):
         raise HTTPException(
             status_code=401,
