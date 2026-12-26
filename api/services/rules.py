@@ -701,56 +701,61 @@ def ensure_seeded_rules(db: Session) -> int:
         versions = spec.get("versions") or []
         if not versions:
             continue
-        first = versions[0]
-        res = create_rule(
-            db,
-            schemas.RuleCreate(
-                domain=spec["domain"],
-                rule_id=spec["rule_id"],
-                version=schemas.VersionIn(**first["version"]),
-            ),
-            actor="نظام التأسيس التلقائي",
-            is_sample=False,
-        )
-        ver_id = res["versions"][0]["id"]
-        if first.get("state") == "approved":
-            approve_version(db, ver_id, "نظام التأسيس التلقائي", "اعتماد تأسيسي")
-        elif first.get("state") == "rejected":
-            reject_version(db, ver_id, "نظام التأسيس التلقائي", "مصدر غير كافٍ — مرفوض")
-        for idx, item in enumerate(versions[1:], start=2):
-            v_res = add_version(
+        if db.get(Rule, spec["rule_id"]) is not None:
+            continue
+        try:
+            first = versions[0]
+            res = create_rule(
                 db,
-                spec["rule_id"],
-                schemas.VersionIn(**item["version"]),
+                RuleCreate(
+                    domain=spec["domain"],
+                    rule_id=spec["rule_id"],
+                    version=VersionIn(**first["version"]),
+                ),
                 actor="نظام التأسيس التلقائي",
             )
-            ver = next((v for v in v_res["versions"] if v["version_no"] == idx), None)
-            if ver and item.get("state") == "approved":
-                approve_version(db, ver["id"], "نظام التأسيس التلقائي", "اعتماد تأسيسي")
-            elif ver and item.get("state") == "rejected":
-                reject_version(db, ver["id"], "نظام التأسيس التلقائي", "مصدر غير كافٍ — مرفوض")
-        created += 1
+            ver_id = res["versions"][0]["id"]
+            if first.get("state") == "approved":
+                approve_version(db, ver_id, "نظام التأسيس التلقائي", "اعتماد تأسيسي")
+            elif first.get("state") == "rejected":
+                reject_version(db, ver_id, "نظام التأسيس التلقائي", "مصدر غير كافٍ — مرفوض")
+            for idx, item in enumerate(versions[1:], start=2):
+                v_res = add_version(
+                    db,
+                    spec["rule_id"],
+                    VersionIn(**item["version"]),
+                    actor="نظام التأسيس التلقائي",
+                )
+                ver = next((v for v in v_res["versions"] if v["version_no"] == idx), None)
+                if ver and item.get("state") == "approved":
+                    approve_version(db, ver["id"], "نظام التأسيس التلقائي", "اعتماد تأسيسي")
+                elif ver and item.get("state") == "rejected":
+                    reject_version(db, ver["id"], "نظام التأسيس التلقائي", "مصدر غير كافٍ — مرفوض")
+            created += 1
+        except Exception:
+            db.rollback()
+            continue
 
     for dep in DEPENDENCIES:
         try:
             add_dependency(
                 db,
-                dep["prerequisite_rule_id"],
                 dep["dependent_rule_id"],
+                dep["prerequisite_rule_id"],
                 dep.get("note", ""),
                 actor="نظام التأسيس التلقائي",
             )
         except Exception:
-            pass
+            db.rollback()
 
     for chk in CHECKLISTS:
         try:
             create_checklist(
                 db,
-                schemas.ChecklistIn(**chk),
+                ChecklistIn(**chk),
                 actor="نظام التأسيس التلقائي",
             )
         except Exception:
-            pass
+            db.rollback()
 
     return created

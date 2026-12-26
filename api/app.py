@@ -50,11 +50,18 @@ def ensure_app_bootstrapped() -> None:
             return
         init_db()
         with SessionLocal() as db:
-            if os.environ.get("RULEBRIDGE_AUTO_SEED") == "1" or os.environ.get("VERCEL"):
-                ensure_seeded_rules(db)
-            ensure_demo_accounts(db)
-            ensure_seeded_jobs(db)
-            ensure_seeded_companies(db)
+            for fn in (
+                (ensure_seeded_rules if (os.environ.get("RULEBRIDGE_AUTO_SEED") == "1" or os.environ.get("VERCEL")) else None),
+                ensure_demo_accounts,
+                ensure_seeded_jobs,
+                ensure_seeded_companies,
+            ):
+                if fn is None:
+                    continue
+                try:
+                    fn(db)
+                except Exception:
+                    db.rollback()
         _BOOTSTRAPPED = True
 
 
@@ -98,7 +105,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def _ensure_serverless_bootstrap(request: Request, call_next):
-    if not _BOOTSTRAPPED:
+    if not _BOOTSTRAPPED and request.url.path.startswith("/api"):
         ensure_app_bootstrapped()
     return await call_next(request)
 
