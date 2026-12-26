@@ -154,14 +154,11 @@ def get_dashboard(
     user_payload = _format_profile(user)
     user_payload["unread_notifications"] = notif_data["unread_count"]
 
-    if user.role == "recruiter":
-        my_jobs_rows = list(
-            db.scalars(
-                select(JobPosting)
-                .where(JobPosting.posted_by_profile_id == user.id)
-                .order_by(JobPosting.created_at.desc(), JobPosting.id.asc())
-            ).all()
-        )
+    if user.role in {"recruiter", "admin"}:
+        stmt_jobs = select(JobPosting).order_by(JobPosting.created_at.desc(), JobPosting.id.asc())
+        if user.role == "recruiter":
+            stmt_jobs = stmt_jobs.where(JobPosting.posted_by_profile_id == user.id)
+        my_jobs_rows = list(db.scalars(stmt_jobs).all())
         my_job_ids = [j.id for j in my_jobs_rows]
 
         my_apps: List[JobApplication] = []

@@ -467,7 +467,7 @@ def get_company_for_recruiter(db: Session, recruiter_id: str) -> Optional[Dict]:
 
 def upsert_my_company(db: Session, recruiter_user: UserProfile, payload) -> Dict:
     ensure_seeded_companies(db)
-    if recruiter_user.role != "recruiter":
+    if recruiter_user.role not in {"recruiter", "admin"}:
         raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.")
 
     comp = db.scalar(select(CompanyProfile).where(CompanyProfile.owner_profile_id == recruiter_user.id))
@@ -676,8 +676,8 @@ def update_onboarding_task(
                 link="#/recruiter",
                 commit=False,
             )
-    elif actor_user.role == "recruiter":
-        if job and job.posted_by_profile_id and job.posted_by_profile_id != actor_user.id:
+    elif actor_user.role in {"recruiter", "admin"}:
+        if actor_user.role != "admin" and job and job.posted_by_profile_id and job.posted_by_profile_id != actor_user.id:
             raise HTTPException(
                 status_code=403,
                 detail="يمكنك مراجعة واعتماد مسوغات التعيين لوظائفك فقط.",
@@ -780,9 +780,9 @@ def add_custom_question(
         raise HTTPException(status_code=404, detail="الوظيفة غير موجودة.")
 
     if recruiter_user is not None:
-        if recruiter_user.role != "recruiter":
+        if recruiter_user.role not in {"recruiter", "admin"}:
             raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.")
-        if job.posted_by_profile_id and job.posted_by_profile_id != recruiter_user.id:
+        if recruiter_user.role != "admin" and job.posted_by_profile_id and job.posted_by_profile_id != recruiter_user.id:
             raise HTTPException(
                 status_code=403,
                 detail="يمكنك إضافة أسئلة اختبار مخصصة للوظائف التي قمت بنشرها فقط.",
@@ -823,9 +823,9 @@ def delete_custom_question(
         raise HTTPException(status_code=404, detail="الوظيفة غير موجودة.")
 
     if recruiter_user is not None:
-        if recruiter_user.role != "recruiter":
+        if recruiter_user.role not in {"recruiter", "admin"}:
             raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.")
-        if job.posted_by_profile_id and job.posted_by_profile_id != recruiter_user.id:
+        if recruiter_user.role != "admin" and job.posted_by_profile_id and job.posted_by_profile_id != recruiter_user.id:
             raise HTTPException(
                 status_code=403,
                 detail="يمكنك حذف الأسئلة المخصصة للوظائف التي قمت بنشرها فقط.",
@@ -892,20 +892,21 @@ def list_ranked_candidates(
 
     owned_job_ids: Optional[List[str]] = None
     if recruiter_user is not None:
-        if recruiter_user.role != "recruiter":
+        if recruiter_user.role not in {"recruiter", "admin"}:
             raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.")
-        owned_job_ids = list(
-            db.scalars(
-                select(JobPosting.id).where(JobPosting.posted_by_profile_id == recruiter_user.id)
-            ).all()
-        )
-        if job_id and job_id not in owned_job_ids:
-            target_job = db.get(JobPosting, job_id)
-            if target_job is None:
-                raise HTTPException(status_code=404, detail="الوظيفة غير موجودة.")
-            if target_job.posted_by_profile_id and target_job.posted_by_profile_id != recruiter_user.id:
-                raise HTTPException(status_code=403, detail="يمكنك عرض مرشحي الوظائف التي قمت بنشرها فقط.")
-            owned_job_ids = [job_id]
+        if recruiter_user.role == "recruiter":
+            owned_job_ids = list(
+                db.scalars(
+                    select(JobPosting.id).where(JobPosting.posted_by_profile_id == recruiter_user.id)
+                ).all()
+            )
+            if job_id and job_id not in owned_job_ids:
+                target_job = db.get(JobPosting, job_id)
+                if target_job is None:
+                    raise HTTPException(status_code=404, detail="الوظيفة غير موجودة.")
+                if target_job.posted_by_profile_id and target_job.posted_by_profile_id != recruiter_user.id:
+                    raise HTTPException(status_code=403, detail="يمكنك عرض مرشحي الوظائف التي قمت بنشرها فقط.")
+                owned_job_ids = [job_id]
 
     stmt = select(JobApplication).order_by(JobApplication.created_at.desc()).limit(250)
     if job_id:

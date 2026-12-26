@@ -95,6 +95,14 @@ def extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
     return None
 
 
+def is_auth_gate_enabled() -> bool:
+    """
+    إلزام تسجيل الدخول قبل استخدام خدمات المنصة (مفعّل افتراضيًا في التشغيل الحقيقي والإنتاج).
+    يمكن تعطيله مؤقتًا في الاختبارات القديمة فقط عبر RULEBRIDGE_REQUIRE_AUTH=0.
+    """
+    return (os.environ.get("RULEBRIDGE_REQUIRE_AUTH", "1") or "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
 def _resolve_session_user(db: Session, token: str) -> Optional[UserProfile]:
     sess = db.get(UserSession, token)
     if sess is None:
@@ -103,7 +111,12 @@ def _resolve_session_user(db: Session, token: str) -> Optional[UserProfile]:
         db.delete(sess)
         db.commit()
         return None
-    return db.get(UserProfile, sess.user_id)
+    user = db.get(UserProfile, sess.user_id)
+    if user is None or not getattr(user, "is_active", True):
+        db.delete(sess)
+        db.commit()
+        return None
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -145,11 +158,23 @@ def require_current_user(
 def require_recruiter(
     user: UserProfile = Depends(require_current_user),
 ) -> UserProfile:
-    """يشترط أن يكون المستخدم مسجلًا بدور مسؤول توظيف (recruiter)."""
-    if user.role != "recruiter":
+    """يشترط أن يكون المستخدم مسجلًا بدور مسؤول توظيف (recruiter) أو مدير نظام (admin)."""
+    if user.role not in {"recruiter", "admin"}:
         raise HTTPException(
             status_code=403,
-            detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.",
+            detail="هذه الصلاحية مخصصة لمسؤولي التوظيف أو إدارة النظام فقط.",
+        )
+    return user
+
+
+def require_platform_admin(
+    user: UserProfile = Depends(require_current_user),
+) -> UserProfile:
+    """يشترط أن يكون المستخدم مسجلًا بدور مدير النظام العام (admin) فقط."""
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="هذه اللوحة مخصصة لمدير النظام (Admin) فقط.",
         )
     return user
 
@@ -160,7 +185,7 @@ def get_recruiter_or_legacy(
 ) -> Optional[UserProfile]:
     """
     يحمي مسارات مسؤول التوظيف المتوافقة مع الاختبارات السابقة:
-    - إذا أُرسل هيدر Authorization: يتحقق من صحة الجلسة (401) ومن دور recruiter (403 لباحث العمل).
+    - إذا أُرسل هيدر Authorization: يتحقق من صحة الجلسة (401) ومن دور recruiter/admin (403 لباحث العمل).
     - إذا لم يُرسل هيدر Authorization: يسمح بوضع التوافق الخلفي مع الاختبارات القديمة.
     """
     if not authorization:
@@ -171,6 +196,6 @@ def get_recruiter_or_legacy(
     user = _resolve_session_user(db, token)
     if user is None:
         raise HTTPException(status_code=401, detail="جلسة تسجيل الدخول غير صالحة أو منتهية.")
-    if user.role != "recruiter":
-        raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف فقط.")
+    if user.role not in {"recruiter", "admin"}:
+        raise HTTPException(status_code=403, detail="هذه الصلاحية مخصصة لمسؤولي التوظيف أو إدارة النظام فقط.")
     return user

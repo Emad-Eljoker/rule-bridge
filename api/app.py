@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 try:
@@ -25,6 +25,7 @@ UI_DIR = BASE_DIR / "ui"
 if _load_dotenv is not None and os.environ.get("RULEBRIDGE_DISABLE_DOTENV") != "1" and (BASE_DIR / ".env").exists():
     _load_dotenv(BASE_DIR / ".env", override=False)
 
+from .auth import _resolve_session_user, extract_bearer_token, is_auth_gate_enabled
 from .db import SessionLocal, init_db
 from .routes import router
 from .services.auth_service import ensure_demo_accounts
@@ -79,7 +80,7 @@ app = FastAPI(
     title="RULE BRIDGE API",
     lifespan=lifespan,
     description=DESCRIPTION,
-    version="4.1.0",
+    version="4.2.0",
     contact={"name": "RULE BRIDGE"},
     openapi_tags=[
         {"name": "المساعد الذكي AI", "description": "محرك الذكاء الاصطناعي الهجين (Gemini Interactions v1 / OpenAI-compat / Ollama / Deep Egyptian RAG)"},
@@ -106,10 +107,52 @@ app.add_middleware(
 )
 
 
+_PUBLIC_API_EXACT_PATHS = {
+    "/api/health",
+    "/api/meta",
+    "/api/ai/status",
+    "/api/careers/meta",
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/logout",
+}
+
+
+def _is_public_api_request(request: Request) -> bool:
+    path = request.url.path.rstrip("/") or "/"
+    if request.method == "OPTIONS":
+        return True
+    if path in _PUBLIC_API_EXACT_PATHS:
+        return True
+    # التحقق العام من شهادة QR واحدة بالكود فقط (لمسؤولي التوظيف عند مسح كود الـ QR المطبوع)
+    if request.method == "GET" and path.startswith("/api/certificates/") and len(path) > len("/api/certificates/"):
+        return True
+    return False
+
+
 @app.middleware("http")
 async def _ensure_serverless_bootstrap(request: Request, call_next):
-    if not _BOOTSTRAPPED and request.url.path.startswith("/api"):
+    path = request.url.path
+    if not _BOOTSTRAPPED and path.startswith("/api"):
         ensure_app_bootstrapped()
+
+    if path.startswith("/api") and is_auth_gate_enabled() and not _is_public_api_request(request):
+        raw_token = extract_bearer_token(request.headers.get("authorization"))
+        if not raw_token and path in {"/api/recruiter/export-csv", "/api/admin/export-users-csv"}:
+            raw_token = (request.query_params.get("token") or "").strip() or None
+        if not raw_token:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "يلزم تسجيل الدخول أولًا لاستخدام خدمات منصة RULE BRIDGE."},
+            )
+        with SessionLocal() as db:
+            user = _resolve_session_user(db, raw_token)
+        if user is None:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "جلسة الدخول منتهية أو الحساب موقوف — يرجى تسجيل الدخول مجددًا."},
+            )
+
     return await call_next(request)
 
 # أولًا: كل مسارات الـ API (/api/*) والتوثيق (/docs, /openapi.json)

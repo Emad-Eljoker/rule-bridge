@@ -80,11 +80,42 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 SQLITE_COLUMN_MIGRATIONS: List[Tuple[str, str, str]] = [
     ("user_profiles", "password_hash", "VARCHAR(128) NOT NULL DEFAULT ''"),
     ("user_profiles", "password_salt", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("user_profiles", "is_active", "BOOLEAN NOT NULL DEFAULT 1"),
+    ("user_profiles", "last_login_at", "DATETIME"),
+    ("user_profiles", "login_count", "INTEGER NOT NULL DEFAULT 0"),
     ("job_postings", "views_count", "INTEGER NOT NULL DEFAULT 0"),
     ("job_postings", "company_id", "VARCHAR(32)"),
     ("job_applications", "recruiter_feedback", "TEXT NOT NULL DEFAULT ''"),
     ("job_applications", "interview_date", "VARCHAR(64) NOT NULL DEFAULT ''"),
 ]
+
+POSTGRES_COLUMN_MIGRATIONS: List[Tuple[str, str, str]] = [
+    ("user_profiles", "password_hash", "VARCHAR(128) NOT NULL DEFAULT ''"),
+    ("user_profiles", "password_salt", "VARCHAR(64) NOT NULL DEFAULT ''"),
+    ("user_profiles", "is_active", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("user_profiles", "last_login_at", "TIMESTAMP"),
+    ("user_profiles", "login_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("job_postings", "views_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("job_postings", "company_id", "VARCHAR(32)"),
+    ("job_applications", "recruiter_feedback", "TEXT NOT NULL DEFAULT ''"),
+    ("job_applications", "interview_date", "VARCHAR(64) NOT NULL DEFAULT ''"),
+]
+
+
+def auto_migrate_postgres(target_engine: Optional[Engine] = None) -> List[str]:
+    """ترحيل تلقائي آمن (Idempotent) لجداول PostgreSQL (مثل Neon) بإضافة أي أعمدة جديدة."""
+    eng = target_engine or engine
+    if eng.dialect.name != "postgresql":
+        return []
+
+    applied: List[str] = []
+    with eng.begin() as conn:
+        for table_name, col_name, col_def in POSTGRES_COLUMN_MIGRATIONS:
+            conn.execute(
+                text(f'ALTER TABLE "{table_name}" ADD COLUMN IF NOT EXISTS "{col_name}" {col_def}')
+            )
+            applied.append(f"{table_name}.{col_name}")
+    return applied
 
 
 def auto_migrate_sqlite(target_engine: Optional[Engine] = None) -> List[str]:
@@ -121,9 +152,10 @@ def auto_migrate_sqlite(target_engine: Optional[Engine] = None) -> List[str]:
 
 
 def init_db() -> None:
-    """إنشاء الجداول لو مش موجودة وترقية أعمدة SQLite الموجودة تلقائيًا."""
+    """إنشاء الجداول لو مش موجودة وترقية أعمدة SQLite وPostgreSQL (Neon) تلقائيًا."""
     Base.metadata.create_all(bind=engine)
     auto_migrate_sqlite(engine)
+    auto_migrate_postgres(engine)
 
 
 def get_db():

@@ -36,12 +36,19 @@ EDU_MAP = {e["code"]: e["label"] for e in EDUCATION_OPTIONS}
 SKILL_MAP = {s["key"]: s["label"] for s in QUICK_SKILLS}
 
 
+ROLE_LABELS = {
+    "admin": "مدير النظام (Admin)",
+    "recruiter": "مسؤول توظيف",
+    "job_seeker": "باحث عن عمل",
+}
+
+
 def _format_profile(p: UserProfile) -> Dict:
     skills = json.loads(p.skills_json or "[]")
     return {
         "id": p.id,
         "role": p.role,
-        "role_label": "مسؤول توظيف" if p.role == "recruiter" else "باحث عن عمل",
+        "role_label": ROLE_LABELS.get(p.role, "باحث عن عمل"),
         "full_name": p.full_name,
         "email": p.email,
         "phone": p.phone,
@@ -61,6 +68,9 @@ def _format_profile(p: UserProfile) -> Dict:
         "linkedin_url": p.linkedin_url,
         "github_url": p.github_url,
         "portfolio_url": p.portfolio_url,
+        "is_active": bool(getattr(p, "is_active", True)),
+        "login_count": int(getattr(p, "login_count", 0) or 0),
+        "last_login_at": (p.last_login_at.isoformat() + "Z") if getattr(p, "last_login_at", None) else None,
         "created_at": p.created_at.isoformat() + "Z",
         "updated_at": p.updated_at.isoformat() + "Z",
     }

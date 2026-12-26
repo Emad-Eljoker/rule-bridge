@@ -1499,7 +1499,7 @@ def update_job_application_status(
     rec = db.get(JobApplication, app_id)
     if not rec:
         raise HTTPException(status_code=404, detail="طلب التوظيف غير موجود")
-    if recruiter is not None:
+    if recruiter is not None and recruiter.role != "admin":
         job = db.get(JobPosting, rec.job_id)
         if job and job.posted_by_profile_id and job.posted_by_profile_id != recruiter.id:
             raise HTTPException(status_code=403, detail="يمكنك إدارة طلبات الوظائف التي قمت بنشرها فقط.")

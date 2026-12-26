@@ -54,6 +54,19 @@ STATUS_LABELS = {
 }
 
 ACTION_LABELS = {
+    "user_registered": "تسجيل حساب جديد",
+    "user_logged_in": "تسجيل دخول",
+    "user_logged_out": "تسجيل خروج",
+    "ai_question_asked": "سؤال للمستشار الذكي AI",
+    "docs_searched": "بحث في الأوراق الرسمية",
+    "job_applied": "تقديم على وظيفة",
+    "job_posted": "نشر وظيفة / تدريب",
+    "exam_submitted": "أداء اختبار وشهادة QR",
+    "cv_generated": "إنشاء / تحديث سيرة ذاتية",
+    "onboarding_updated": "تحديث مسوغات التعيين",
+    "company_updated": "تحديث ملف الشركة",
+    "admin_user_created": "إنشاء حساب من الأدمن",
+    "admin_user_updated": "تعديل صلاحية / حالة حساب",
     "rule_created": "إنشاء قاعدة",
     "version_created": "إصدار جديد",
     "version_approved": "اعتماد إصدار",

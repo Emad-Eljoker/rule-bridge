@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from datetime import timedelta
 from typing import Dict, List, Optional
@@ -21,11 +22,13 @@ from sqlalchemy.orm import Session
 
 from ..auth import extract_bearer_token, generate_session_token, hash_password, verify_password
 from ..models import UserProfile, UserSession, utcnow
+from . import audit
 from .notifications import count_unread_notifications, create_notification
-from .profiles import EDU_MAP, _format_profile
+from .profiles import EDU_MAP, ROLE_LABELS, _format_profile
 
 SESSION_TTL_DAYS = 30
 
+ADMIN_ROOT_ID = "USR-ADMIN-ROOT"
 DEMO_SEEKER_ID = "USR-DEMO-SKR"
 DEMO_RECRUITER_ID = "USR-DEMO-HR"
 
@@ -71,11 +74,36 @@ DEMO_ACCOUNTS: List[Dict] = [
 ]
 
 
+def _admin_seed_spec() -> Dict:
+    return {
+        "id": ADMIN_ROOT_ID,
+        "role": "admin",
+        "full_name": (os.environ.get("RULEBRIDGE_ADMIN_NAME") or "إدارة النظام — RULE BRIDGE Admin").strip(),
+        "email": (os.environ.get("RULEBRIDGE_ADMIN_EMAIL") or "admin@rulebridge.eg").strip().lower(),
+        "password": (os.environ.get("RULEBRIDGE_ADMIN_PASSWORD") or "Admin@RuleBridge2026").strip(),
+        "phone": "01000000000",
+        "city": "القاهرة",
+        "education_code": "cs_it",
+        "education_label": "إدارة نظم المعلومات والمنصات الرقمية",
+        "experience_level": "senior",
+        "skills": ["hr_recruiting", "communication", "sql"],
+        "is_student": False,
+        "is_pwd": False,
+        "pwd_needs": "",
+        "company_name": "RULE BRIDGE HQ",
+        "headline": "مدير النظام العام — لوحة التحكم والصلاحيات",
+        "bio": "المسؤول العام عن إدارة حسابات المستخدمين والصلاحيات ومراقبة الأنشطة على منصة RULE BRIDGE.",
+    }
+
+
 def ensure_demo_accounts(db: Session) -> None:
-    """يزرع حسابَي التجربة (باحث عن عمل + مسؤول توظيف) بشكل آمن دون المساس بأي حسابات أخرى."""
+    """يزرع حساب الأدمن الرئيسي وحسابَي التجربة بشكل آمن دون المساس بأي حسابات أخرى."""
     changed = False
-    for acc in DEMO_ACCOUNTS:
+    seed_list = [_admin_seed_spec()] + list(DEMO_ACCOUNTS)
+    for acc in seed_list:
         existing = db.scalar(select(UserProfile).where(UserProfile.email == acc["email"]))
+        if existing is None:
+            existing = db.get(UserProfile, acc["id"])
         if existing is None:
             pwd_hash, pwd_salt = hash_password(acc["password"])
             prof = UserProfile(
@@ -97,14 +125,32 @@ def ensure_demo_accounts(db: Session) -> None:
                 company_name=acc["company_name"],
                 headline=acc["headline"],
                 bio=acc["bio"],
+                is_active=True,
+                login_count=0,
             )
             db.add(prof)
             changed = True
-        elif not existing.password_hash or not existing.password_salt:
-            pwd_hash, pwd_salt = hash_password(acc["password"])
-            existing.password_hash = pwd_hash
-            existing.password_salt = pwd_salt
-            changed = True
+        else:
+            if not existing.password_hash or not existing.password_salt:
+                pwd_hash, pwd_salt = hash_password(acc["password"])
+                existing.password_hash = pwd_hash
+                existing.password_salt = pwd_salt
+                changed = True
+            if acc["id"] == ADMIN_ROOT_ID:
+                if existing.role != "admin" or not getattr(existing, "is_active", True):
+                    existing.role = "admin"
+                    existing.is_active = True
+                    changed = True
+                if os.environ.get("RULEBRIDGE_ADMIN_EMAIL") and existing.email != acc["email"]:
+                    existing.email = acc["email"]
+                    changed = True
+                if os.environ.get("RULEBRIDGE_ADMIN_PASSWORD") and not verify_password(
+                    acc["password"], existing.password_hash, existing.password_salt
+                ):
+                    pwd_hash, pwd_salt = hash_password(acc["password"])
+                    existing.password_hash = pwd_hash
+                    existing.password_salt = pwd_salt
+                    changed = True
     if changed:
         db.commit()
 
@@ -196,6 +242,9 @@ def register_user(db: Session, payload) -> Dict:
         user.bio = payload.bio.strip()
 
     db.flush()
+    user.is_active = True
+    user.last_login_at = utcnow()
+    user.login_count = int(user.login_count or 0) + 1
     sess = _create_session(db, user.id)
     welcome_body = (
         "يمكنك الآن نشر الوظائف والتدريبات ومتابعة قمع المتقدمين وتحديد مواعيد المقابلات."
@@ -206,10 +255,19 @@ def register_user(db: Session, payload) -> Dict:
         db,
         profile_id=user.id,
         kind="welcome",
-        title="مرحبًا بك في RULE BRIDGE 4.0",
+        title="مرحبًا بك في RULE BRIDGE 4.2",
         body=welcome_body,
         link="#/dashboard",
         commit=False,
+    )
+    audit.log(
+        db,
+        actor=f"{user.full_name} ({user.email})",
+        action="user_registered",
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"إنشاء حساب جديد: {user.full_name} ({ROLE_LABELS.get(user.role, user.role)})",
+        details={"email": user.email, "role": user.role, "city": user.city},
     )
     db.commit()
     db.refresh(user)
@@ -230,8 +288,24 @@ def login_user(db: Session, payload) -> Dict:
             status_code=401,
             detail="البريد الإلكتروني أو كلمة المرور غير صحيحة.",
         )
+    if not getattr(user, "is_active", True):
+        raise HTTPException(
+            status_code=403,
+            detail="تم إيقاف هذا الحساب مؤقتًا من قِبل إدارة النظام — تواصل مع الأدمن لإعادة التفعيل.",
+        )
 
+    user.last_login_at = utcnow()
+    user.login_count = int(user.login_count or 0) + 1
     sess = _create_session(db, user.id)
+    audit.log(
+        db,
+        actor=f"{user.full_name} ({user.email})",
+        action="user_logged_in",
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"تسجيل دخول: {user.full_name} ({ROLE_LABELS.get(user.role, user.role)})",
+        details={"email": user.email, "role": user.role, "login_count": user.login_count},
+    )
     db.commit()
     return {
         "token": sess.token,
@@ -246,6 +320,17 @@ def logout_user(db: Session, authorization: Optional[str]) -> Dict:
     if token:
         sess = db.get(UserSession, token)
         if sess is not None:
+            user = db.get(UserProfile, sess.user_id)
+            if user is not None:
+                audit.log(
+                    db,
+                    actor=f"{user.full_name} ({user.email})",
+                    action="user_logged_out",
+                    entity_type="user",
+                    entity_id=user.id,
+                    summary=f"تسجيل خروج: {user.full_name}",
+                    details={"email": user.email},
+                )
             db.delete(sess)
             db.commit()
     return {"status": "logged_out"}

@@ -23,6 +23,7 @@ if TEST_DB.exists():
 os.environ["RULEBRIDGE_DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ["RULEBRIDGE_ALLOW_RESET"] = "1"
 os.environ["RULEBRIDGE_DISABLE_DOTENV"] = "1"
+os.environ["RULEBRIDGE_REQUIRE_AUTH"] = "0"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -1138,6 +1139,9 @@ def test_v3_sqlite_auto_migrator_upgrades_legacy_database(tmp_path):
     assert set(applied_first) == {
         "user_profiles.password_hash",
         "user_profiles.password_salt",
+        "user_profiles.is_active",
+        "user_profiles.last_login_at",
+        "user_profiles.login_count",
         "job_postings.views_count",
         "job_postings.company_id",
         "job_applications.recruiter_feedback",
@@ -1648,8 +1652,8 @@ def test_v4_ranked_candidates_hiring_fit_score_and_excel_bom_csv_export():
 
 
 def test_v4_version_and_offline_bundle_contract():
-    assert client.get("/api/health").json()["version"] == "4.1.0"
-    assert client.get("/api/meta").json()["app"]["version"] == "4.1.0"
+    assert client.get("/api/health").json()["version"] == "4.2.0"
+    assert client.get("/api/meta").json()["app"]["version"] == "4.2.0"
     bundle = client.get("/api/guide/bundle").json()
     assert bundle["version"] == "4.1.0"
     bp_concepts = {b["concept"] for b in bundle["smart_blueprints"]}
@@ -2050,7 +2054,7 @@ def test_v41_production_failover_lock_and_single_port_ui(monkeypatch, tmp_path):
     # 1) الواجهة تُقدّم على نفس البورت (Single-Port Production Deployment)
     root_res = client.get("/")
     assert root_res.status_code == 200
-    assert "RULE BRIDGE 4.1" in root_res.text
+    assert "RULE BRIDGE" in root_res.text
 
     # 2) اختبار Failover التلقائي من gemini-helium (503 ضغط عالٍ) إلى gemini-3.5-flash-lite (200)
     monkeypatch.setenv("GEMINI_API_KEY", "AQ.TestFailoverKey123456")
@@ -2131,3 +2135,107 @@ def test_v41_production_failover_lock_and_single_port_ui(monkeypatch, tmp_path):
     redir = client.get(f"/verify/{cert_data['cert_code']}")
     assert redir.status_code == 200
     assert f"/#/verify/{cert_data['cert_code']}" in redir.text
+
+
+def test_v42_rbac_mandatory_auth_gate_and_admin_command_center(monkeypatch):
+    # تفعيل بوابة الإلزام بتسجيل الدخول (كما تعمل افتراضيًا في الإنتاج)
+    monkeypatch.setenv("RULEBRIDGE_REQUIRE_AUTH", "1")
+    monkeypatch.setenv("RULEBRIDGE_AI_PROVIDER", "builtin")
+
+    # 1) بدون تسجيل دخول: أي خدمة محمية ترجع 401
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/meta").json()["auth_required"] is True
+    for protected_url in (
+        "/api/dashboard",
+        "/api/jobs",
+        "/api/guide/domains",
+        "/api/guide/smart-search?q=كعب عمل",
+        "/api/companies",
+        "/api/admin/overview",
+        "/api/admin/users",
+    ):
+        r = client.get(protected_url)
+        assert r.status_code == 401, f"Expected 401 for guest on {protected_url}, got {r.status_code}"
+    assert client.post("/api/ai/ask", json={"question": "كعب عمل"}).status_code == 401
+    assert client.post("/api/cv/generate", json={"career_id": "frontend"}).status_code == 401
+
+    # 2) تسجيل مستخدم جديد -> لا يمكن تسجيل نفسه كـ admin (422) ويسمح بـ job_seeker فقط
+    bad_reg = client.post(
+        "/api/auth/register",
+        json={"full_name": "محاولة أدمن", "email": "hack@test.eg", "password": "Password123", "role": "admin"},
+    )
+    assert bad_reg.status_code == 422
+
+    reg = client.post(
+        "/api/auth/register",
+        json={"full_name": "كريم يوسف", "email": "kareem.v42@test.eg", "password": "User@12345", "role": "job_seeker"},
+    )
+    assert reg.status_code == 200
+    user_token = reg.json()["token"]
+    user_id = reg.json()["user"]["id"]
+    u_hdr = {"Authorization": f"Bearer {user_token}"}
+
+    # المستخدم المسجّل يستخدم المنصة بحرية ويتم تسجيل نشاطه تلقائيًا
+    assert client.get("/api/jobs", headers=u_hdr).status_code == 200
+    assert client.post("/api/ai/ask", headers=u_hdr, json={"question": "تغيير بيانات البطاقة"}).status_code == 200
+    assert client.post("/api/cv/generate", headers=u_hdr, json={"career_id": "frontend"}).status_code == 200
+
+    # المستخدم العادي ممنوع من لوحة الأدمن (403)
+    assert client.get("/api/admin/overview", headers=u_hdr).status_code == 403
+    assert client.get("/api/admin/users", headers=u_hdr).status_code == 403
+
+    # 3) تسجيل دخول الأدمن الرسمي + فحص لوحة الإدارة الشاملة
+    admin_login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@rulebridge.eg", "password": "Admin@RuleBridge2026"},
+    )
+    assert admin_login.status_code == 200
+    assert admin_login.json()["user"]["role"] == "admin"
+    a_hdr = {"Authorization": f"Bearer {admin_login.json()['token']}"}
+
+    ov = client.get("/api/admin/overview", headers=a_hdr)
+    assert ov.status_code == 200
+    kpis = ov.json()["kpis"]
+    assert kpis["total_users"] >= 4  # admin + seeker + recruiter + kareem
+    assert kpis["admins_count"] >= 1
+    assert kpis["active_sessions_count"] >= 2
+    assert kpis["total_audit_events"] >= 3
+
+    users_res = client.get("/api/admin/users", headers=a_hdr, params={"q": "kareem.v42"}).json()
+    assert users_res["count"] == 1
+    k_user = users_res["users"][0]
+    assert k_user["login_count"] >= 1
+    assert k_user["activity_count"] >= 2
+
+    # تتبع كل ما قام به المستخدم بالتفصيل
+    timeline = client.get(f"/api/admin/users/{user_id}/activity", headers=a_hdr).json()
+    actions_done = {e["action"] for e in timeline["events"]}
+    assert "user_registered" in actions_done
+    assert "ai_question_asked" in actions_done
+    assert "cv_generated" in actions_done
+
+    # 4) الأدمن يوقف حساب المستخدم -> يتم طرده فورًا (401 على التوكن + 403 عند إعادة الدخول)
+    susp = client.patch(f"/api/admin/users/{user_id}", headers=a_hdr, json={"is_active": False})
+    assert susp.status_code == 200
+    assert susp.json()["is_active"] is False
+    assert client.get("/api/jobs", headers=u_hdr).status_code == 401
+    relogin = client.post("/api/auth/login", json={"email": "kareem.v42@test.eg", "password": "User@12345"})
+    assert relogin.status_code == 403
+
+    # إعادة تفعيل وترقية الصلاحية إلى recruiter + تصدير Excel CSV
+    react = client.patch(f"/api/admin/users/{user_id}", headers=a_hdr, json={"is_active": True, "role": "recruiter"})
+    assert react.status_code == 200
+    assert react.json()["role"] == "recruiter"
+
+    csv_resp = client.get("/api/admin/export-users-csv", headers=a_hdr)
+    assert csv_resp.status_code == 200
+    assert csv_resp.content.startswith(b"\xef\xbb\xbf")
+    assert "kareem.v42@test.eg" in csv_resp.content.decode("utf-8-sig")
+
+    # التحقق العام من شهادة QR متاح بدون تسجيل دخول حتى عند تفعيل Auth Gate!
+    ex_res = client.post(
+        "/api/exams/frontend/submit",
+        headers=a_hdr,
+        json={"candidate_name": "كريم", "answers": {"fe_html_1": 0}},
+    ).json()
+    assert client.get(f"/api/certificates/{ex_res['cert_code']}").status_code == 200

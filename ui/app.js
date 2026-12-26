@@ -61,6 +61,7 @@
   const state = {
     token: localStorage.getItem(AUTH_TOKEN_KEY) || "",
     profile: null,
+    authRequired: true,
     unreadNotifications: 0,
     notifications: [],
     notifOpen: false,
@@ -393,7 +394,10 @@
     setAuthSession(res.token, res.user);
     await Promise.all([syncCourseProgressFromDb(), refreshNotifications(false)]);
     toast("أهلًا بعودتك، " + res.user.full_name.split(" ")[0] + "!", "ok");
-    const target = redirectHash && redirectHash.startsWith("#/") ? redirectHash : "#/dashboard";
+    const defaultHome = res.user.role === "admin" ? "#/admin" : "#/dashboard";
+    const target = (redirectHash && redirectHash.startsWith("#/") && redirectHash !== "#/dashboard")
+      ? redirectHash
+      : defaultHome;
     if (location.hash === target) {
       render();
     } else {
@@ -496,26 +500,48 @@
   }
 
   function renderHeader(activePath) {
-    const desk = NAV.map((n) => `
-      <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""}">
-        ${svgIcon(n.icon, 15)}<span>${esc(n.label)}</span>
-      </a>`).join("");
-    $("#nav-desktop").innerHTML = desk;
+    const isLockedGuest = state.authRequired && !state.profile;
+    const isAdmin = Boolean(state.profile && state.profile.role === "admin");
 
-    const mobTail = state.profile
-      ? { path: "profile", label: "حسابي", icon: "user" }
-      : { path: "auth", label: "دخول", icon: "log-in" };
-    const mobExtras = [
-      { path: "ai", label: "المستشار الذكي", icon: "sparkles" },
-      { path: "companies", label: "الشركات", icon: "shield-check" },
-      { path: "trainings", label: "تدريبات مجانية", icon: "graduation-cap" },
-      mobTail,
-    ];
-    const mob = NAV.concat(mobExtras).map((n) => `
-      <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""}">
-        ${svgIcon(n.icon, 14)}<span>${esc(n.label)}</span>
-      </a>`).join("");
-    $("#nav-mobile").innerHTML = mob;
+    if (isLockedGuest) {
+      $("#nav-desktop").innerHTML = "";
+      $("#nav-mobile").innerHTML = `
+        <a href="#/auth" class="active">${svgIcon("lock", 14)}<span>بوابة الدخول والتسجيل</span></a>`;
+    } else {
+      const navItems = isAdmin
+        ? [
+            { path: "admin", label: "الإدارة", icon: "shield", isAdminTab: true },
+            { path: "dashboard", label: "لوحة التحكم", icon: "layout-dashboard" },
+            { path: "jobs", label: "الوظائف", icon: "briefcase" },
+            { path: "docs", label: "الأوراق الرسمية", icon: "landmark" },
+            { path: "learn", label: "الكورسات", icon: "play-circle" },
+            { path: "exams", label: "الاختبارات وQR", icon: "award" },
+            { path: "recruiter", label: "للشركات", icon: "building" },
+          ]
+        : NAV;
+
+      const desk = navItems.map((n) => `
+        <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""} ${n.isAdminTab ? "nav-admin-link" : ""}">
+          ${svgIcon(n.icon, 15)}<span>${esc(n.label)}</span>
+        </a>`).join("");
+      $("#nav-desktop").innerHTML = desk;
+
+      const mobTail = state.profile
+        ? { path: "profile", label: "حسابي", icon: "user" }
+        : { path: "auth", label: "دخول", icon: "log-in" };
+      const mobExtras = [
+        ...(isAdmin ? [{ path: "cv", label: "الـ CV", icon: "file-text" }] : []),
+        { path: "ai", label: "المستشار الذكي", icon: "sparkles" },
+        { path: "companies", label: "الشركات", icon: "shield-check" },
+        { path: "trainings", label: "تدريبات مجانية", icon: "graduation-cap" },
+        mobTail,
+      ];
+      const mob = navItems.concat(mobExtras).map((n) => `
+        <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""} ${n.isAdminTab ? "nav-admin-link" : ""}">
+          ${svgIcon(n.icon, 14)}<span>${esc(n.label)}</span>
+        </a>`).join("");
+      $("#nav-mobile").innerHTML = mob;
+    }
 
     renderNotifBell();
 
@@ -523,12 +549,14 @@
     if (acc) {
       if (state.profile) {
         const firstName = (state.profile.full_name || "").split(" ")[0] || "حسابي";
-        const roleTag = state.profile.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل";
+        const roleTag = state.profile.role === "admin"
+          ? "أدمن"
+          : (state.profile.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل");
         acc.innerHTML = `
-          <a class="profile-pill signed" href="#/profile">
+          <a class="profile-pill signed" href="${isAdmin ? "#/admin" : "#/profile"}">
             <span class="avatar-dot">${esc(initialsOf(state.profile.full_name))}</span>
             <span>${esc(firstName)}</span>
-            <span class="role-tag">${esc(roleTag)}</span>
+            <span class="role-tag ${isAdmin ? "is-admin" : ""}">${esc(roleTag)}</span>
           </a>
           <button type="button" class="logout-icon-btn" data-action="logout-auth" title="تسجيل الخروج" aria-label="تسجيل الخروج">
             ${svgIcon("log-out", 16)}
@@ -1627,8 +1655,9 @@
     const fab = $("#ai-fab");
     if (!fab) return;
     const isLive = Boolean(state.aiStatus && state.aiStatus.is_live_ai);
+    const isLockedGuest = state.authRequired && !state.profile;
     fab.innerHTML = `${svgIcon("sparkles", 17)}<span>اسأل الـ AI</span>${isLive ? '<span class="ai-fab-dot" aria-hidden="true"></span>' : ""}`;
-    fab.hidden = viewName === "ai" || viewName === "cv" || viewName === "verify";
+    fab.hidden = isLockedGuest || viewName === "ai" || viewName === "cv" || viewName === "verify" || viewName === "auth" || viewName === "admin";
   }
 
   async function fetchAiStatus(force) {
@@ -2187,13 +2216,20 @@
         <a class="hero-btn-light" href="#/cv">${svgIcon("file-text", 15)} منشئ الـ CV</a>`;
     } else if (mode === "recruiter" && user) {
       const firstName = (user.full_name || "").split(" ")[0];
-      heroKicker = "بوابة الشركات B2B — " + (user.company_name || "حساب شركة");
-      heroTitle = "مرحبًا، " + firstName + " — تحليلات التوظيف وترتيب المرشحين ATS";
-      heroSub = "رتّب المرشحين تلقائيًا بدرجة الملاءمة، أضف أسئلة اختبار مخصصة لشركتك، اعتمد مسوغات التعيين الـ 8، وصدّر التقارير لـ Excel.";
+      const isPlatformAdmin = user.role === "admin";
+      heroKicker = isPlatformAdmin
+        ? "صلاحية مدير النظام (Admin) — رؤية شاملة لكل الشركات والوظائف"
+        : ("بوابة الشركات B2B — " + (user.company_name || "حساب شركة"));
+      heroTitle = isPlatformAdmin
+        ? ("مرحبًا، " + firstName + " — لوحة متابعة السوق والوظائف الشاملة")
+        : ("مرحبًا، " + firstName + " — تحليلات التوظيف وترتيب المرشحين ATS");
+      heroSub = isPlatformAdmin
+        ? "يمكنك الانتقال فورًا إلى مركز الإدارة والصلاحيات لمراقبة الحسابات وسجل الأنشطة الحي، أو إدارة جميع الوظائف والمتقدمين."
+        : "رتّب المرشحين تلقائيًا بدرجة الملاءمة، أضف أسئلة اختبار مخصصة لشركتك، اعتمد مسوغات التعيين الـ 8، وصدّر التقارير لـ Excel.";
       heroBtns = `
-        <a class="hero-btn-white" href="#/recruiter?tab=applicants">${svgIcon("users", 15)} المرشحون المرتّبون (ATS)</a>
+        ${isPlatformAdmin ? `<a class="hero-btn-white" href="#/admin">${svgIcon("shield", 15)} مركز الإدارة والصلاحيات</a>` : ""}
+        <a class="${isPlatformAdmin ? "hero-btn-light" : "hero-btn-white"}" href="#/recruiter?tab=applicants">${svgIcon("users", 15)} المرشحون المرتّبون (ATS)</a>
         <a class="hero-btn-light" href="#/ai">${svgIcon("sparkles", 15)} المستشار الذكي AI</a>
-        <a class="hero-btn-light" href="#/recruiter?tab=company">${svgIcon("shield-check", 15)} ملف شركتي الموثّق</a>
         <a class="hero-btn-light" href="#/recruiter?tab=post">${svgIcon("plus", 15)} نشر وظيفة / تدريب</a>`;
     }
 
@@ -2679,25 +2715,32 @@
         </div>
       </form>
 
-      <div class="demo-box">
-        <div class="small muted" style="font-weight:800">تجربة فورية بضغطة واحدة (لتجربة دوري باحث العمل ومسؤول التوظيف):</div>
-        <div class="demo-login-grid">
-          <button type="button" class="demo-btn" data-action="demo-login" data-demo-role="job_seeker" data-next="${esc(nextHash)}">
-            <span class="ico-badge sm">${svgIcon("user", 17)}</span>
-            <div>
-              <b>تجربة سريعة: باحث عن عمل</b>
-              <span dir="ltr">seeker@rulebridge.eg</span>
-            </div>
-          </button>
-          <button type="button" class="demo-btn" data-action="demo-login" data-demo-role="recruiter" data-next="#/recruiter">
-            <span class="ico-badge sm teal">${svgIcon("building", 17)}</span>
-            <div>
-              <b>تجربة سريعة: مسؤول توظيف Paymob</b>
-              <span dir="ltr">hr@paymob-demo.eg</span>
-            </div>
-          </button>
-        </div>
-      </div>`;
+      ${state.authRequired ? `
+        <div class="demo-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div class="small muted" style="font-weight:700">ليس لديك حساب بعد؟ أنشئ حسابك المجاني خلال ثوانٍ للوصول لكل خدمات المنصة.</div>
+            <a class="btn sm soft" href="#/auth?mode=register">${svgIcon("plus", 15)} إنشاء حساب مجاني الآن</a>
+          </div>
+        </div>` : `
+        <div class="demo-box">
+          <div class="small muted" style="font-weight:800">تجربة فورية بضغطة واحدة (وضع المعاينة فقط):</div>
+          <div class="demo-login-grid">
+            <button type="button" class="demo-btn" data-action="demo-login" data-demo-role="job_seeker" data-next="${esc(nextHash)}">
+              <span class="ico-badge sm">${svgIcon("user", 17)}</span>
+              <div>
+                <b>تجربة سريعة: باحث عن عمل</b>
+                <span dir="ltr">seeker@rulebridge.eg</span>
+              </div>
+            </button>
+            <button type="button" class="demo-btn" data-action="demo-login" data-demo-role="recruiter" data-next="#/recruiter">
+              <span class="ico-badge sm teal">${svgIcon("building", 17)}</span>
+              <div>
+                <b>تجربة سريعة: مسؤول توظيف Paymob</b>
+                <span dir="ltr">hr@paymob-demo.eg</span>
+              </div>
+            </button>
+          </div>
+        </div>`}`;
 
     const registerHtml = `
       <form id="auth-register-form" data-next="${esc(nextHash)}">
@@ -2776,14 +2819,29 @@
         </div>
       </form>`;
 
+    const signedRoleLabel = state.profile
+      ? (state.profile.role === "admin"
+        ? "مدير النظام (Admin)"
+        : (state.profile.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل"))
+      : "";
     const signedInNotice = state.profile ? `
       <div class="card" style="background:var(--primary-soft);border-color:#bfdbfe;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <div class="small" style="font-weight:700">
-          أنت مسجّل الدخول حاليًا باسم <b>${esc(state.profile.full_name)}</b> (${esc(state.profile.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل")}) — يمكنك التبديل لحساب آخر أدناه.
+          أنت مسجّل الدخول حاليًا باسم <b>${esc(state.profile.full_name)}</b> (${esc(signedRoleLabel)}) — يمكنك التبديل لحساب آخر أدناه.
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a class="btn xs" href="#/dashboard">العودة للوحة التحكم</a>
+          ${state.profile.role === "admin" ? `<a class="btn xs" href="#/admin">${svgIcon("shield", 13)} مركز الإدارة</a>` : ""}
+          <a class="btn xs soft" href="#/dashboard">لوحة التحكم</a>
           <button type="button" class="btn xs danger-soft" data-action="logout-auth">تسجيل الخروج</button>
+        </div>
+      </div>` : "";
+
+    const gateBannerHtml = (!state.profile && (route.query.gated === "1" || state.authRequired)) ? `
+      <div class="auth-gate-banner">
+        <span class="ico-badge sm">${svgIcon("lock", 18)}</span>
+        <div style="flex:1 1 240px">
+          <b>التسجيل أو تسجيل الدخول مطلوب للوصول إلى خدمات RULE BRIDGE</b>
+          <div class="small muted">لضمان أمان الحسابات وحفظ طلباتك وكورساتك وشهادات الـ QR، يرجى تسجيل الدخول بحسابك أو إنشاء حساب مجاني جديد.</div>
         </div>
       </div>` : "";
 
@@ -2791,11 +2849,12 @@
       <div class="auth-shell">
         <div class="page-head" style="justify-content:center;text-align:center">
           <div>
-            <h1>${mode === "register" ? "إنشاء حساب جديد على RULE BRIDGE 4.1" : "تسجيل الدخول إلى RULE BRIDGE 4.1"}</h1>
-            <p>مصادقة آمنة بكلمة مرور مشفّرة لحفظ ملفك، مفضلتك، تقدم كورساتك، وشهادات الـ QR.</p>
+            <h1>${mode === "register" ? "إنشاء حساب جديد على RULE BRIDGE 4.2" : "تسجيل الدخول إلى RULE BRIDGE 4.2"}</h1>
+            <p>بوابة آمنة بنظام صلاحيات متكامل (باحث عن عمل · مسؤول توظيف · إدارة النظام) لحفظ ملفك وشهاداتك.</p>
           </div>
         </div>
 
+        ${gateBannerHtml}
         ${signedInNotice}
 
         <div class="seg-tabs">
@@ -2810,7 +2869,585 @@
         <div class="auth-card">
           ${mode === "register" ? registerHtml : loginHtml}
         </div>
+
+        <div class="card" style="margin-top:16px;padding:14px 18px">
+          <form id="auth-qr-verify-form" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="small" style="font-weight:800;display:inline-flex;align-items:center;gap:6px;color:var(--ink-2)">
+              ${svgIcon("qr", 16)} للتحقق المباشر من شهادة QR دون تسجيل:
+            </span>
+            <input id="auth-qr-code-input" dir="ltr" style="flex:1 1 170px;min-height:38px;padding:6px 12px;border-radius:10px;border:1.5px solid var(--line-strong)" placeholder="RB-CERT-XXXXXX" />
+            <button type="submit" class="btn xs soft">${svgIcon("search", 13)} فحص الشهادة</button>
+          </form>
+        </div>
       </div>`;
+  };
+
+  // ---- 2B) مركز قيادة مدير النظام والصلاحيات (#/admin) ---------------------
+
+  function adminActionChipClass(action) {
+    if (action === "user_registered" || action === "user_logged_in") return "ok";
+    if (action === "admin_user_created" || action === "admin_user_updated") return "purple";
+    if (action === "ai_question_asked" || action === "docs_searched") return "info";
+    if (action === "job_applied" || action === "job_posted" || action === "exam_submitted" || action === "cv_generated") return "teal";
+    if (action === "user_logged_out") return "warn";
+    return "";
+  }
+
+  function renderAdminRoleChip(role, roleLabel) {
+    if (role === "admin") {
+      return `<span class="chip purple">${svgIcon("shield", 12)} ${esc(roleLabel || "مدير النظام (Admin)")}</span>`;
+    }
+    if (role === "recruiter") {
+      return `<span class="chip teal">${svgIcon("building", 12)} ${esc(roleLabel || "مسؤول توظيف")}</span>`;
+    }
+    return `<span class="chip info">${svgIcon("user", 12)} ${esc(roleLabel || "باحث عن عمل")}</span>`;
+  }
+
+  function renderAdminBreakdownChart(rows) {
+    const items = (rows || []).slice(0, 10);
+    if (!items.length) {
+      return '<div class="empty" style="padding:22px 12px"><b>لا توجد أنشطة مسجّلة للتحليل بعد</b></div>';
+    }
+    const maxCnt = Math.max.apply(null, items.map((x) => Number(x.count || 0)).concat([1]));
+    const total = items.reduce((a, b) => a + Number(b.count || 0), 0) || 1;
+    return `
+      <div class="chart-bars-list">
+        ${items.map((it, idx) => {
+          const color = CHART_PALETTE[idx % CHART_PALETTE.length];
+          const cnt = Number(it.count || 0);
+          const share = Math.round((cnt / total) * 100);
+          const barW = Math.max(16, Math.round((cnt / maxCnt) * 300));
+          return `
+            <div class="chart-bar-item">
+              <div class="chart-bar-meta">
+                <b><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${color};margin-inline-end:6px"></span>${esc(it.label)}</b>
+                <span><b class="num">${cnt}</b> حدث (${share}%)</span>
+              </div>
+              <svg class="chart-bar-svg" viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true">
+                <rect x="0" y="2" width="300" height="10" rx="5" fill="#e2e8f0" />
+                <rect x="${(300 - barW).toFixed(1)}" y="2" width="${barW}" height="10" rx="5" fill="${color}" />
+              </svg>
+            </div>`;
+        }).join("")}
+      </div>`;
+  }
+
+  views.admin = async function (route) {
+    if (!state.profile || state.profile.role !== "admin") {
+      return `
+        <div class="auth-shell">
+          <div class="auth-card" style="text-align:center">
+            <span class="ico-badge rose" style="width:58px;height:58px;margin:0 auto 12px">${svgIcon("shield", 28)}</span>
+            <h1 style="margin:0 0 8px;font-size:1.4rem;font-weight:900">منطقة مخصصة لمدير النظام فقط (Admin)</h1>
+            <p class="muted" style="max-width:500px;margin:0 auto 18px">
+              حسابك الحالي لا يملك صلاحية مدير النظام العام لعرض الحسابات وسجل الأنشطة وإدارة الصلاحيات.
+            </p>
+            <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+              <a class="btn" href="#/dashboard">${svgIcon("layout-dashboard", 15)} العودة للوحة التحكم</a>
+              <a class="btn ghost" href="#/auth?mode=login">${svgIcon("log-in", 15)} تسجيل الدخول بحساب آخر</a>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const tab = route.query.tab === "activity" || route.query.tab === "analytics" ? route.query.tab : "users";
+    const uq = (route.query.q || "").trim();
+    const uRole = (route.query.role || "").trim();
+    const uStatus = (route.query.status || "").trim();
+    const aq = (route.query.aq || "").trim();
+    const aAction = (route.query.action || "").trim();
+
+    const userQs = new URLSearchParams();
+    if (uq) userQs.set("q", uq);
+    if (uRole) userQs.set("role", uRole);
+    if (uStatus) userQs.set("status", uStatus);
+
+    const actQs = new URLSearchParams({ limit: "150" });
+    if (aq) actQs.set("q", aq);
+    if (aAction) actQs.set("action", aAction);
+
+    const [overview, usersRes, actRes] = await Promise.all([
+      api("/api/admin/overview"),
+      api("/api/admin/users" + (userQs.toString() ? "?" + userQs.toString() : "")),
+      api("/api/admin/activity?" + actQs.toString()),
+    ]);
+
+    const k = overview.kpis || {};
+    const users = usersRes.users || [];
+    const events = actRes.events || [];
+    const availActions = actRes.available_actions || [];
+    const meId = state.profile.id;
+
+    const tabHref = (t) => `#/admin?tab=${encodeURIComponent(t)}`;
+
+    let tabBodyHtml = "";
+
+    if (tab === "users") {
+      const userCardsHtml = users.length
+        ? users.map((u) => {
+            const isMe = u.id === meId;
+            const lastAct = u.last_action || null;
+            return `
+              <article class="admin-user-card ${u.is_active ? "" : "is-suspended"}">
+                <div class="admin-user-top">
+                  <div class="admin-avatar-wrap">
+                    <span class="avatar-dot" style="width:42px;height:42px;font-size:0.9rem">${esc(initialsOf(u.full_name))}</span>
+                    ${u.has_active_session ? '<span class="admin-online-dot" title="جلسة نشطة الآن"></span>' : ""}
+                  </div>
+                  <div style="flex:1 1 260px;min-width:0">
+                    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:4px">
+                      <b style="font-size:1rem;color:var(--ink)">${esc(u.full_name)}</b>
+                      ${renderAdminRoleChip(u.role, u.role_label)}
+                      <span class="chip ${u.is_active ? "ok" : "danger"}">${u.is_active ? "نشط" : "موقوف"}</span>
+                      ${u.has_active_session ? `<span class="chip ok">${svgIcon("zap", 11)} جلسة نشطة الآن</span>` : ""}
+                      ${isMe ? '<span class="chip info">حسابك الحالي</span>' : ""}
+                    </div>
+                    <div class="admin-user-meta">
+                      <span dir="ltr">${svgIcon("mail", 13)} ${esc(u.email)}</span>
+                      ${u.phone ? `<span dir="ltr">${svgIcon("phone", 13)} ${esc(u.phone)}</span>` : ""}
+                      <span>${svgIcon("map-pin", 13)} ${esc(u.city || "القاهرة")}</span>
+                      ${u.company_name ? `<span>${svgIcon("building", 13)} ${esc(u.company_name)}</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="admin-user-stats">
+                    <span>${svgIcon("calendar", 13)} تسجيل: <b>${fmtDate(u.created_at)}</b></span>
+                    <span>${svgIcon("log-in", 13)} مرات الدخول: <b class="num">${u.login_count || 0}</b></span>
+                    <span>${svgIcon("clock", 13)} آخر دخول: <b>${u.last_login_at ? fmtDateTime(u.last_login_at) : "لم يدخل بعد"}</b></span>
+                    <span>${svgIcon("trending-up", 13)} الأنشطة: <b class="num">${u.activity_count || 0}</b></span>
+                    <span>${svgIcon("briefcase", 13)} تقديمات: <b class="num">${u.applications_count || 0}</b></span>
+                    <span>${svgIcon("award", 13)} اختبارات: <b class="num">${u.exams_count || 0}</b></span>
+                  </div>
+                </div>
+
+                ${lastAct ? `
+                  <div class="admin-last-action">
+                    <span class="chip">${esc(lastAct.action_label)}</span>
+                    <span style="flex:1 1 200px">${esc(lastAct.summary)}</span>
+                    <span class="small muted">${fmtDateTime(lastAct.ts)}</span>
+                  </div>` : ""}
+
+                <div class="admin-user-actions">
+                  <button type="button" class="btn soft sm" data-action="admin-view-activity" data-user-id="${esc(u.id)}">
+                    ${svgIcon("eye", 14)} سجل نشاطه الكامل (${u.activity_count || 0})
+                  </button>
+                  ${!isMe ? `
+                    <div class="admin-role-inline">
+                      <select aria-label="تغيير الصلاحية" data-admin-role-select="${esc(u.id)}">
+                        <option value="job_seeker" ${u.role === "job_seeker" ? "selected" : ""}>باحث عن عمل</option>
+                        <option value="recruiter" ${u.role === "recruiter" ? "selected" : ""}>مسؤول توظيف / شركة</option>
+                        <option value="admin" ${u.role === "admin" ? "selected" : ""}>مدير النظام (Admin)</option>
+                      </select>
+                      <button type="button" class="btn sm" data-action="admin-save-role" data-user-id="${esc(u.id)}">
+                        ${svgIcon("check", 14)} حفظ الصلاحية
+                      </button>
+                    </div>
+                    <button type="button" class="btn ghost sm" data-action="admin-reset-password"
+                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}">
+                      ${svgIcon("key", 14)} تغيير كلمة المرور
+                    </button>
+                    <button type="button" class="btn ${u.is_active ? "danger-soft" : "ok"} sm"
+                            data-action="admin-toggle-active" data-user-id="${esc(u.id)}" data-active="${u.is_active ? "1" : "0"}">
+                      ${svgIcon(u.is_active ? "x-circle" : "check-circle", 14)} ${u.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}
+                    </button>` : `
+                    <button type="button" class="btn ghost sm" data-action="admin-reset-password"
+                            data-user-id="${esc(u.id)}" data-user-name="${esc(u.full_name)}">
+                      ${svgIcon("key", 14)} تغيير كلمة مروري
+                    </button>`}
+                </div>
+              </article>`;
+          }).join("")
+        : '<div class="empty"><b>لا يوجد مستخدمون مطابقون لخيارات البحث الحالية</b>جرّب مسح الفلاتر لعرض جميع الحسابات المسجلة.</div>';
+
+      tabBodyHtml = `
+        <section class="card">
+          <form class="admin-filter-bar" id="admin-users-filter-form">
+            <input id="admin-u-q" type="search" value="${esc(uq)}" placeholder="ابحث بالاسم، البريد، الهاتف، المدينة، أو الشركة…" />
+            <select id="admin-u-role" aria-label="تصفية حسب الصلاحية">
+              <option value="" ${!uRole ? "selected" : ""}>كل الصلاحيات</option>
+              <option value="job_seeker" ${uRole === "job_seeker" ? "selected" : ""}>باحث عن عمل</option>
+              <option value="recruiter" ${uRole === "recruiter" ? "selected" : ""}>مسؤول توظيف / شركة</option>
+              <option value="admin" ${uRole === "admin" ? "selected" : ""}>مدير النظام (Admin)</option>
+            </select>
+            <select id="admin-u-status" aria-label="تصفية حسب الحالة">
+              <option value="" ${!uStatus ? "selected" : ""}>كل الحالات</option>
+              <option value="active" ${uStatus === "active" ? "selected" : ""}>نشط فقط</option>
+              <option value="suspended" ${uStatus === "suspended" ? "selected" : ""}>موقوف فقط</option>
+            </select>
+            <button type="submit" class="btn sm">${svgIcon("search", 14)} تصفية</button>
+            ${(uq || uRole || uStatus) ? '<a class="btn ghost sm" href="#/admin?tab=users">إعادة ضبط</a>' : ""}
+          </form>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <div style="font-weight:900;font-size:0.98rem">المستخدمون المسجّلون (${users.length})</div>
+            <span class="small muted">النقطة الخضراء تعني وجود جلسة دخول نشطة حاليًا</span>
+          </div>
+          <div class="grid" style="gap:12px">${userCardsHtml}</div>
+        </section>`;
+    } else if (tab === "activity") {
+      const actRowsHtml = events.length
+        ? events.map((ev) => `
+            <div class="admin-activity-row">
+              <div class="admin-activity-head">
+                <span class="chip ${adminActionChipClass(ev.action)}">${esc(ev.action_label)}</span>
+                <b style="font-size:0.9rem;color:var(--ink)">${esc(ev.summary)}</b>
+                <span class="spacer"></span>
+                <span class="small muted">${fmtDateTime(ev.ts)}</span>
+              </div>
+              <div class="admin-activity-meta">
+                <span>${svgIcon("user", 13)} ${esc(ev.actor)}</span>
+                ${ev.entity_id ? `<span dir="ltr" class="code-ltr">${esc(ev.entity_type)}:${esc(ev.entity_id)}</span>` : ""}
+              </div>
+            </div>`).join("")
+        : '<div class="empty"><b>لا توجد أنشطة مطابقة لهذا البحث</b></div>';
+
+      tabBodyHtml = `
+        <section class="card">
+          <form class="admin-filter-bar" id="admin-activity-filter-form">
+            <input id="admin-a-q" type="search" value="${esc(aq)}" placeholder="ابحث باسم المستخدم، البريد، الوظيفة، أو السؤال…" />
+            <select id="admin-a-action" aria-label="نوع النشاط">
+              <option value="" ${!aAction ? "selected" : ""}>كل أنواع الأنشطة</option>
+              ${availActions.map((a) => `<option value="${esc(a.code)}" ${aAction === a.code ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
+            </select>
+            <button type="submit" class="btn sm">${svgIcon("search", 14)} بحث في السجل</button>
+            ${(aq || aAction) ? '<a class="btn ghost sm" href="#/admin?tab=activity">مسح الفلتر</a>' : ""}
+          </form>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <div style="font-weight:900;font-size:0.98rem">سجل الأنشطة الحي — مين دخل وعمل إيه؟ (${events.length})</div>
+            <span class="chip info">مرتّب من الأحدث إلى الأقدم</span>
+          </div>
+          <div class="grid" style="gap:9px">${actRowsHtml}</div>
+        </section>`;
+    } else {
+      const topActors = overview.top_active_users || [];
+      tabBodyHtml = `
+        <div class="grid cols-2">
+          <section class="card" style="margin-bottom:0">
+            <div class="card-head">
+              <h3>${svgIcon("bar-chart", 18)} توزيع الأنشطة على المنصة</h3>
+              <span class="spacer"></span>
+              <span class="chip info"><span class="num">${k.total_audit_events || 0}</span> إجمالي</span>
+            </div>
+            ${renderAdminBreakdownChart(overview.activity_breakdown)}
+          </section>
+
+          <section class="card" style="margin-bottom:0">
+            <div class="card-head">
+              <h3>${svgIcon("trending-up", 18)} الأعضاء الأكثر تفاعلًا</h3>
+              <span class="spacer"></span>
+              <span class="chip ok">تحديث مباشر</span>
+            </div>
+            ${topActors.length
+              ? `<div class="grid" style="gap:9px">
+                  ${topActors.map((a, idx) => `
+                    <div class="admin-top-actor">
+                      <span class="admin-rank-num">${idx + 1}</span>
+                      <span style="flex:1 1 auto;font-weight:800;font-size:0.88rem;min-width:0;overflow-wrap:anywhere">${esc(a.actor)}</span>
+                      <span class="chip info"><b class="num">${a.events_count}</b> نشاط</span>
+                    </div>`).join("")}
+                </div>`
+              : '<div class="empty" style="padding:20px"><b>لا توجد أنشطة مسجّلة بعد</b></div>'}
+
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;text-align:center">
+              <div class="admin-mini-stat">
+                <b class="num">${k.job_seekers_count || 0}</b>
+                <span>باحث عن عمل</span>
+              </div>
+              <div class="admin-mini-stat">
+                <b class="num">${k.recruiters_count || 0}</b>
+                <span>شركة / HR</span>
+              </div>
+              <div class="admin-mini-stat">
+                <b class="num">${k.admins_count || 0}</b>
+                <span>مدير نظام</span>
+              </div>
+            </div>
+          </section>
+        </div>`;
+    }
+
+    return `
+      <section class="hero-box admin-hero">
+        <div class="hero-top-row">
+          <div>
+            <div class="hero-kicker">${svgIcon("shield", 13)} RULE BRIDGE 4.2 — مركز قيادة مدير النظام (Admin Command Center)</div>
+            <h1>نظام الإدارة الشامل والصلاحيات ومراقبة الأنشطة</h1>
+            <p>تحكم كامل في الحسابات المسجّلة، صلاحيات المستخدمين، إيقاف وتفعيل الحسابات، وسجل حي يوضح كل من دخل المنصة وماذا فعل بالضبط.</p>
+          </div>
+          <div class="hero-actions">
+            <button type="button" class="hero-btn-white" data-action="admin-open-create-user">
+              ${svgIcon("plus", 15)} إضافة مستخدم / أدمن
+            </button>
+            <button type="button" class="hero-btn-light" data-action="admin-export-users-csv">
+              ${svgIcon("download", 15)} تصدير المستخدمين Excel (CSV)
+            </button>
+            <button type="button" class="hero-btn-light" data-action="admin-refresh">
+              ${svgIcon("refresh", 15)} تحديث
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="admin-kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">إجمالي الحسابات المسجّلة</span>
+            <span class="ico-badge sm">${svgIcon("users", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.total_users || 0}</div>
+          <div class="kpi-sub">باحث: ${k.job_seekers_count || 0} · شركات: ${k.recruiters_count || 0} · أدمن: ${k.admins_count || 0}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">حسابات نشطة / مسجّلون اليوم</span>
+            <span class="ico-badge sm ok">${svgIcon("check-circle", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.active_users_count || 0}</div>
+          <div class="kpi-sub">موقوف: ${k.suspended_users_count || 0} · جدد اليوم: +${k.new_today_count || 0}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">دخول اليوم والجلسات النشطة</span>
+            <span class="ico-badge sm teal">${svgIcon("log-in", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.logged_in_today_count || 0}</div>
+          <div class="kpi-sub">جلسات متصلة حاليًا: ${k.active_sessions_count || 0}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">إجمالي الأنشطة المسجّلة</span>
+            <span class="ico-badge sm purple">${svgIcon("trending-up", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.total_audit_events || 0}</div>
+          <div class="kpi-sub">أنشطة اليوم: +${k.events_today || 0}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">أسئلة المستشار الذكي AI</span>
+            <span class="ico-badge sm">${svgIcon("sparkles", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.ai_questions_count || 0}</div>
+          <div class="kpi-sub">استفسارات محلّلة عبر Gemini AI</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">الوظائف والتقديمات والشهادات</span>
+            <span class="ico-badge sm warn">${svgIcon("award", 17)}</span>
+          </div>
+          <div class="kpi-val">${k.total_jobs || 0}</div>
+          <div class="kpi-sub">تقديمات: ${k.total_applications || 0} · شهادات QR ناجحة: ${k.passed_exams || 0}</div>
+        </div>
+      </section>
+
+      <div class="seg-tabs">
+        <a class="seg-tab ${tab === "users" ? "active" : ""}" href="${tabHref("users")}">
+          ${svgIcon("users", 16)}<span>المستخدمون والصلاحيات (${k.total_users || users.length})</span>
+        </a>
+        <a class="seg-tab ${tab === "activity" ? "active" : ""}" href="${tabHref("activity")}">
+          ${svgIcon("clock", 16)}<span>سجل الأنشطة الحي (${events.length})</span>
+        </a>
+        <a class="seg-tab ${tab === "analytics" ? "active" : ""}" href="${tabHref("analytics")}">
+          ${svgIcon("bar-chart", 16)}<span>التقارير والإحصائيات</span>
+        </a>
+      </div>
+
+      ${tabBodyHtml}`;
+  };
+
+  async function openAdminUserActivityModal(userId) {
+    $("#modal-root").innerHTML = `
+      <div class="modal-back" data-modal-backdrop="1">
+        <div class="modal modal-lg">
+          <div class="loading" style="padding:28px"><div class="spinner"></div>جارٍ تحميل سجل نشاط المستخدم…</div>
+        </div>
+      </div>`;
+    try {
+      const data = await api(`/api/admin/users/${encodeURIComponent(userId)}/activity?limit=80`);
+      const u = data.user;
+      const evs = data.events || [];
+      const apps = data.applications || [];
+      const exams = data.exams || [];
+
+      $("#modal-root").innerHTML = `
+        <div class="modal-back" data-modal-backdrop="1">
+          <div class="modal modal-lg">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span class="avatar-dot" style="width:44px;height:44px;font-size:0.95rem">${esc(initialsOf(u.full_name))}</span>
+                <div>
+                  <h3 style="margin:0">${esc(u.full_name)}</h3>
+                  <div class="small muted" dir="ltr">${esc(u.email)} ${u.phone ? "· " + esc(u.phone) : ""}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                ${renderAdminRoleChip(u.role, u.role_label)}
+                <span class="chip ${u.is_active ? "ok" : "danger"}">${u.is_active ? "نشط" : "موقوف"}</span>
+                <button type="button" class="btn xs ghost" data-action="close-modal">إغلاق</button>
+              </div>
+            </div>
+
+            <div class="admin-modal-summary">
+              <span><b>مرات الدخول:</b> <span class="num">${u.login_count || 0}</span></span>
+              <span><b>آخر دخول:</b> ${u.last_login_at ? fmtDateTime(u.last_login_at) : "لم يدخل بعد"}</span>
+              <span><b>تاريخ التسجيل:</b> ${fmtDate(u.created_at)}</span>
+              <span><b>المدينة:</b> ${esc(u.city || "—")}</span>
+            </div>
+
+            ${apps.length ? `
+              <div style="margin:14px 0">
+                <div style="font-weight:900;font-size:0.88rem;margin-bottom:7px">${svgIcon("briefcase", 15)} الوظائف التي تقدّم لها (${apps.length})</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${apps.map((a) => `<span class="chip info">${esc(a.job_title)} — ${esc(a.company_name)} (${esc(a.status)})</span>`).join("")}
+                </div>
+              </div>` : ""}
+
+            ${exams.length ? `
+              <div style="margin:14px 0">
+                <div style="font-weight:900;font-size:0.88rem;margin-bottom:7px">${svgIcon("award", 15)} الاختبارات وشهادات QR (${exams.length})</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${exams.map((ex) => `<a class="chip ${ex.passed ? "ok" : "warn"}" href="#/verify/${encodeURIComponent(ex.cert_code)}" data-action="close-modal">${svgIcon("qr", 12)} ${esc(ex.job_title)} (${ex.percentage}%)</a>`).join("")}
+                </div>
+              </div>` : ""}
+
+            <div style="margin-top:14px">
+              <div style="font-weight:900;font-size:0.9rem;margin-bottom:8px">${svgIcon("clock", 15)} التسلسل الزمني الكامل لأنشطة الحساب (${evs.length})</div>
+              ${evs.length
+                ? `<div class="grid" style="gap:8px;max-height:360px;overflow-y:auto;padding-inline-end:4px">
+                    ${evs.map((ev) => `
+                      <div class="admin-activity-row">
+                        <div class="admin-activity-head">
+                          <span class="chip ${adminActionChipClass(ev.action)}">${esc(ev.action_label)}</span>
+                          <span style="font-weight:700;font-size:0.86rem">${esc(ev.summary)}</span>
+                          <span class="spacer"></span>
+                          <span class="small muted">${fmtDateTime(ev.ts)}</span>
+                        </div>
+                      </div>`).join("")}
+                  </div>`
+                : '<div class="empty" style="padding:18px"><b>لا توجد أنشطة مسجّلة لهذا الحساب حتى الآن</b></div>'}
+            </div>
+          </div>
+        </div>`;
+    } catch (err) {
+      $("#modal-root").innerHTML = "";
+      toast(err.message, "err");
+    }
+  }
+
+  function openAdminCreateUserModal() {
+    $("#modal-root").innerHTML = `
+      <div class="modal-back" data-modal-backdrop="1">
+        <div class="modal">
+          <h3>${svgIcon("plus", 18)} إنشاء مستخدم أو مدير نظام جديد</h3>
+          <p class="small muted" style="margin:0 0 14px">أضف حسابًا جديدًا بأي صلاحية (باحث عن عمل، مسؤول توظيف، أو مدير نظام Admin) مباشرة في قاعدة البيانات.</p>
+          <form id="admin-create-user-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="acu-name">الاسم الكامل *</label>
+                <input id="acu-name" required minlength="2" placeholder="الاسم الثلاثي" />
+              </div>
+              <div class="field">
+                <label for="acu-email">البريد الإلكتروني *</label>
+                <input id="acu-email" type="email" dir="ltr" required placeholder="user@example.com" />
+              </div>
+              <div class="field">
+                <label for="acu-pass">كلمة المرور (6 أحرف فأكثر) *</label>
+                <input id="acu-pass" type="password" dir="ltr" required minlength="6" placeholder="كلمة مرور قوية" />
+              </div>
+              <div class="field">
+                <label for="acu-role">الصلاحية *</label>
+                <select id="acu-role">
+                  <option value="job_seeker">باحث عن عمل / طالب</option>
+                  <option value="recruiter">مسؤول توظيف / شركة</option>
+                  <option value="admin">مدير النظام (Admin)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="acu-phone">رقم الهاتف</label>
+                <input id="acu-phone" dir="ltr" placeholder="010xxxxxxxx" />
+              </div>
+              <div class="field">
+                <label for="acu-city">المدينة</label>
+                <input id="acu-city" value="القاهرة" />
+              </div>
+              <div class="field full">
+                <label for="acu-company">اسم الشركة أو الجهة (اختياري)</label>
+                <input id="acu-company" placeholder="مثال: إدارة RULE BRIDGE أو اسم الشركة" />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+              <button class="btn ok" type="submit">${svgIcon("check-circle", 16)} إنشاء الحساب الآن</button>
+              <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const form = $("#admin-create-user-form");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = $("button[type='submit']", form);
+        btn.disabled = true;
+        try {
+          await api("/api/admin/users", {
+            method: "POST",
+            body: {
+              full_name: $("#acu-name").value.trim(),
+              email: $("#acu-email").value.trim(),
+              password: $("#acu-pass").value,
+              role: $("#acu-role").value,
+              phone: $("#acu-phone").value.trim(),
+              city: $("#acu-city").value.trim() || "القاهرة",
+              company_name: $("#acu-company").value.trim(),
+            },
+          });
+          $("#modal-root").innerHTML = "";
+          toast("تم إنشاء الحساب الجديد بنجاح!", "ok");
+          render();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, "err");
+        }
+      });
+    }
+  }
+
+  function openAdminResetPasswordModal(userId, userName) {
+    $("#modal-root").innerHTML = `
+      <div class="modal-back" data-modal-backdrop="1">
+        <div class="modal">
+          <h3>${svgIcon("key", 18)} تحديث كلمة المرور — ${esc(userName || userId)}</h3>
+          <p class="small muted" style="margin:0 0 14px">أدخل كلمة المرور الجديدة (6 أحرف على الأقل) ليتم تشفيرها وحفظها فورًا في قاعدة البيانات.</p>
+          <form id="admin-reset-pass-form">
+            <div class="field">
+              <label for="arp-pass">كلمة المرور الجديدة *</label>
+              <input id="arp-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="أدخل كلمة مرور قوية" />
+            </div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+              <button class="btn" type="submit">${svgIcon("check", 15)} حفظ كلمة المرور الجديدة</button>
+              <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const form = $("#admin-reset-pass-form");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = $("button[type='submit']", form);
+        btn.disabled = true;
+        try {
+          await api(`/api/admin/users/${encodeURIComponent(userId)}`, {
+            method: "PATCH",
+            body: { new_password: $("#arp-pass").value },
+          });
+          $("#modal-root").innerHTML = "";
+          toast("تم تحديث كلمة المرور بنجاح!", "ok");
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, "err");
+        }
+      });
+    }
   };
 
   // ---- 3) الوظائف المتاحة (#/jobs) -----------------------------------------
@@ -4635,8 +5272,8 @@
   ];
 
   views.recruiter = async function (route) {
-    // حماية صلاحيات مسؤول التوظيف (RBAC) بتجربة سلسة
-    if (!state.profile || state.profile.role !== "recruiter") {
+    // حماية صلاحيات مسؤول التوظيف والمدير العام (RBAC) بتجربة سلسة
+    if (!state.profile || (state.profile.role !== "recruiter" && state.profile.role !== "admin")) {
       const isSeeker = state.profile && state.profile.role === "job_seeker";
       return `
         <div class="auth-shell">
@@ -5494,7 +6131,18 @@
 
   async function render() {
     const route = parseHash();
-    const viewName = views[route.name] ? route.name : "dashboard";
+    let viewName = views[route.name] ? route.name : "dashboard";
+    let effectiveRoute = route;
+
+    // بوابة الإلزام بتسجيل الدخول: لا يمكن استخدام أي خدمة بدون حساب (باستثناء صفحة الدخول والتحقق العام من شهادات QR)
+    if (state.authRequired && !state.profile && viewName !== "auth" && viewName !== "verify") {
+      const intended = (location.hash && location.hash.startsWith("#/") && !location.hash.startsWith("#/auth"))
+        ? location.hash
+        : "#/dashboard";
+      viewName = "auth";
+      effectiveRoute = { name: "auth", params: [], query: { mode: "login", next: intended, gated: "1" } };
+    }
+
     state.notifOpen = false;
     renderHeader(activeTabFor(viewName));
     updateAiFab(viewName);
@@ -5504,12 +6152,17 @@
     const view = $("#view");
     view.innerHTML = '<div class="loading"><div class="spinner"></div>جارٍ التحميل…</div>';
     try {
-      view.innerHTML = await views[viewName](route);
+      view.innerHTML = await views[viewName](effectiveRoute);
       bindCurrentView(viewName);
       if (!$("#modal-root") || !$("#modal-root").innerHTML.trim()) {
         window.scrollTo({ top: 0, behavior: "instant" });
       }
     } catch (err) {
+      if (err && /401|تسجيل الدخول|منتهية/.test(String(err.message || "")) && state.authRequired) {
+        clearAuthSession();
+        location.hash = "#/auth";
+        return;
+      }
       view.innerHTML = `<div class="card"><div class="empty">
         <b>مشكلة في التحميل</b>${esc(err.message)}
         <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
@@ -5807,6 +6460,47 @@
           btn.disabled = false;
           toast(err.message, "err");
         }
+      });
+    }
+
+    // التحقق السريع من شهادة QR من صفحة تسجيل الدخول
+    const authQrForm = $("#auth-qr-verify-form");
+    if (authQrForm) {
+      authQrForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const code = ($("#auth-qr-code-input").value || "").trim().toUpperCase();
+        if (!code) { toast("أدخل رمز الشهادة أولًا (مثل RB-CERT-XXXXXX)", "err"); return; }
+        location.hash = "#/verify/" + encodeURIComponent(code);
+      });
+    }
+
+    // فلاتر المستخدمين في لوحة الإدارة (#/admin?tab=users)
+    const adminUsersForm = $("#admin-users-filter-form");
+    if (adminUsersForm) {
+      adminUsersForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const p = new URLSearchParams({ tab: "users" });
+        const qv = ($("#admin-u-q").value || "").trim();
+        const rv = ($("#admin-u-role").value || "").trim();
+        const sv = ($("#admin-u-status").value || "").trim();
+        if (qv) p.set("q", qv);
+        if (rv) p.set("role", rv);
+        if (sv) p.set("status", sv);
+        location.hash = "#/admin?" + p.toString();
+      });
+    }
+
+    // فلاتر سجل الأنشطة في لوحة الإدارة (#/admin?tab=activity)
+    const adminActForm = $("#admin-activity-filter-form");
+    if (adminActForm) {
+      adminActForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const p = new URLSearchParams({ tab: "activity" });
+        const qv = ($("#admin-a-q").value || "").trim();
+        const av = ($("#admin-a-action").value || "").trim();
+        if (qv) p.set("aq", qv);
+        if (av) p.set("action", av);
+        location.hash = "#/admin?" + p.toString();
       });
     }
 
@@ -6185,8 +6879,9 @@
       } catch (e) {}
       clearAuthSession();
       toast("تم تسجيل الخروج بنجاح", "ok");
-      if (location.hash === "#/dashboard") render();
-      else location.hash = "#/dashboard";
+      const targetAfterLogout = state.authRequired ? "#/auth" : "#/dashboard";
+      if (location.hash === targetAfterLogout) render();
+      else location.hash = targetAfterLogout;
       return;
     }
 
@@ -6629,6 +7324,94 @@
       return;
     }
 
+    if (action === "admin-refresh") {
+      render();
+      return;
+    }
+
+    if (action === "admin-open-create-user") {
+      openAdminCreateUserModal();
+      return;
+    }
+
+    if (action === "admin-view-activity") {
+      const uid = target.dataset.userId;
+      if (uid) openAdminUserActivityModal(uid);
+      return;
+    }
+
+    if (action === "admin-reset-password") {
+      const uid = target.dataset.userId;
+      if (uid) openAdminResetPasswordModal(uid, target.dataset.userName || "");
+      return;
+    }
+
+    if (action === "admin-save-role") {
+      const uid = target.dataset.userId;
+      const sel = $(`select[data-admin-role-select="${uid}"]`);
+      if (!uid || !sel) return;
+      target.disabled = true;
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(uid)}`, {
+          method: "PATCH",
+          body: { role: sel.value },
+        });
+        toast("تم تحديث صلاحية الحساب بنجاح!", "ok");
+        render();
+      } catch (err) {
+        target.disabled = false;
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    if (action === "admin-toggle-active") {
+      const uid = target.dataset.userId;
+      const currentlyActive = target.dataset.active === "1";
+      if (!uid) return;
+      target.disabled = true;
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(uid)}`, {
+          method: "PATCH",
+          body: { is_active: !currentlyActive },
+        });
+        toast(currentlyActive ? "تم إيقاف الحساب وإلغاء جميع جلساته فورًا" : "تمت إعادة تفعيل الحساب بنجاح!", "ok");
+        render();
+      } catch (err) {
+        target.disabled = false;
+        toast(err.message, "err");
+      }
+      return;
+    }
+
+    if (action === "admin-export-users-csv") {
+      const qs = new URLSearchParams();
+      if (state.token) qs.set("token", state.token);
+      const url = `${API_BASE}/api/admin/export-users-csv?${qs.toString()}`;
+      target.disabled = true;
+      try {
+        const resp = await fetch(url, {
+          headers: state.token ? { Authorization: "Bearer " + state.token } : {},
+        });
+        if (!resp.ok) throw new Error("تعذر تصدير قائمة المستخدمين (" + resp.status + ")");
+        const blob = await resp.blob();
+        const dlUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = dlUrl;
+        link.download = "rule-bridge-users.csv";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+        toast("تم تصدير ملف rule-bridge-users.csv بنجاح!", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      } finally {
+        target.disabled = false;
+      }
+      return;
+    }
+
     if (action === "open-ai-settings") {
       openAiSettingsModal();
       return;
@@ -6750,7 +7533,13 @@
     renderAiFooterStatus();
     updateAiFab(parseHash().name);
     try {
-      const h = await api("/api/health", { skipAuth: true });
+      const [h, m] = await Promise.all([
+        api("/api/health", { skipAuth: true }),
+        api("/api/meta", { skipAuth: true }).catch(() => null),
+      ]);
+      if (m && typeof m.auth_required === "boolean") {
+        state.authRequired = m.auth_required;
+      }
       const ver = h && h.version ? " v" + h.version : "";
       $("#api-status").innerHTML = `<span class="status-dot"></span><span>متصل بالخادم (${esc(API_BASE)}${esc(ver)})</span> · <button type="button" class="btn xs ghost" data-action="open-api-config">تغيير</button>`;
     } catch (err) {

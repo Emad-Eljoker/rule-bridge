@@ -19,8 +19,10 @@ from .auth import (
     get_current_user_optional,
     get_recruiter_or_legacy,
     is_admin_pin_required,
+    is_auth_gate_enabled,
     require_admin,
     require_current_user,
+    require_platform_admin,
     require_recruiter,
     verify_pin,
 )
@@ -37,9 +39,11 @@ from .constants import (
 )
 from .db import get_db
 from .models import JobApplication, JobPosting, UserProfile
+from .services import admin as admin_service
 from .services import ai_engine as ai_service
 from .services import analysis as analysis_service
 from .services import applications as applications_service
+from .services import audit as audit_service
 from .services import auth_service
 from .services import careers as careers_service
 from .services import courses as courses_service
@@ -65,7 +69,7 @@ router = APIRouter(prefix="/api")
 
 @router.get("/health", tags=["عام"], summary="فحص سريع إن السيرفر شغال")
 def health():
-    return {"status": "ok", "service": "RULE BRIDGE API", "version": "4.1.0"}
+    return {"status": "ok", "service": "RULE BRIDGE API", "version": "4.2.0"}
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +103,36 @@ def ai_test(payload: Optional[schemas.AITestIn] = None):
     return ai_service.test_ai_connection(override_cfg=override)
 
 
+def _log_user_action(
+    db: Session,
+    user: Optional[UserProfile],
+    action: str,
+    entity_type: str,
+    entity_id: str,
+    summary: str,
+    details: Optional[dict] = None,
+    fallback_actor: str = "مستخدم مسجّل",
+) -> None:
+    try:
+        actor = f"{user.full_name} ({user.email})" if user is not None else fallback_actor
+        det = dict(details or {})
+        if user is not None:
+            det.setdefault("email", user.email)
+            det.setdefault("user_id", user.id)
+        audit_service.log(
+            db,
+            actor=actor,
+            action=action,
+            entity_type=entity_type,
+            entity_id=str(entity_id)[:48],
+            summary=summary,
+            details=det,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 @router.post("/ai/ask", tags=["المساعد الذكي AI"], summary="سؤال المساعد الذكي الهجين (AI + Live SQLite RAG) عن أي إجراء أو وظيفة في مصر")
 def ai_ask(
     payload: schemas.AIAskIn,
@@ -110,7 +144,7 @@ def ai_ask(
     client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (
         request.client.host if request.client else ""
     )
-    return ai_service.ask_ai(
+    res = ai_service.ask_ai(
         db,
         question=payload.question,
         history=history_dicts,
@@ -118,6 +152,16 @@ def ai_ask(
         current_user=current_user,
         client_ip=client_ip,
     )
+    _log_user_action(
+        db,
+        current_user,
+        action="ai_question_asked",
+        entity_type="ai",
+        entity_id=res.get("category", "general"),
+        summary=f"سؤال للـ AI: «{payload.question[:90]}» ({res.get('engine_used', 'builtin')})",
+        details={"mode": payload.mode, "engine": res.get("engine_used"), "model": res.get("model_used")},
+    )
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +315,18 @@ def create_job(
     recruiter: Optional[UserProfile] = Depends(get_recruiter_or_legacy),
     db: Session = Depends(get_db),
 ):
-    return jobs_service.create_job_posting(db, payload, recruiter=recruiter)
+    res = jobs_service.create_job_posting(db, payload, recruiter=recruiter)
+    _log_user_action(
+        db,
+        recruiter,
+        action="job_posted",
+        entity_type="job",
+        entity_id=res.get("id", "JOB"),
+        summary=f"نشر وظيفة/تدريب جديد: {res.get('title', '')} — {res.get('company_name', '')}",
+        details={"job_id": res.get("id")},
+        fallback_actor=payload.company_name,
+    )
+    return res
 
 
 @router.patch("/jobs/{job_id}", tags=["الوظائف والتدريبات"], summary="تعديل أو إغلاق/إعادة فتح وظيفة منشورة (مسؤول التوظيف فقط)")
@@ -301,7 +356,18 @@ def apply_job(
     current_user: Optional[UserProfile] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    return jobs_service.apply_to_job(db, job_id, payload, current_user=current_user)
+    res = jobs_service.apply_to_job(db, job_id, payload, current_user=current_user)
+    _log_user_action(
+        db,
+        current_user,
+        action="job_applied",
+        entity_type="application",
+        entity_id=res.get("id", job_id),
+        summary=f"تقديم على وظيفة: {res.get('job_title', job_id)} ({res.get('company_name', '')})",
+        details={"job_id": job_id, "email": payload.applicant_email or (current_user.email if current_user else "")},
+        fallback_actor=payload.applicant_name,
+    )
+    return res
 
 
 @router.get("/saved-jobs", tags=["الوظائف والتدريبات"], summary="عرض الوظائف المحفوظة في مفضلة المستخدم")
@@ -428,7 +494,7 @@ def submit_exam(
 ):
     effective_pid = payload.profile_id or (current_user.id if current_user is not None else None)
     effective_email = payload.candidate_email or (current_user.email if current_user is not None else "")
-    return exams_service.submit_exam(
+    res = exams_service.submit_exam(
         db,
         career_id=career_id,
         candidate_name=payload.candidate_name,
@@ -439,6 +505,17 @@ def submit_exam(
         answers=payload.answers,
         verify_base_url=payload.verify_origin or "http://127.0.0.1:8501",
     )
+    _log_user_action(
+        db,
+        current_user,
+        action="exam_submitted",
+        entity_type="certificate",
+        entity_id=res.get("cert_code", career_id),
+        summary=f"اختبار {res.get('job_title', career_id)}: النتيجة {res.get('percentage', 0)}% ({res.get('cert_code', '')})",
+        details={"email": effective_email, "passed": res.get("passed"), "percentage": res.get("percentage")},
+        fallback_actor=payload.candidate_name,
+    )
+    return res
 
 
 @router.get("/certificates", tags=["الاختبارات والشهادات"], summary="سجل الشهادات والتقارير الصادرة")
@@ -486,7 +563,18 @@ def generate_cv(
 ):
     if not payload.profile_id and current_user is not None:
         payload.profile_id = current_user.id
-    return profiles_service.generate_tailored_cv(db, payload)
+    res = profiles_service.generate_tailored_cv(db, payload)
+    _log_user_action(
+        db,
+        current_user,
+        action="cv_generated",
+        entity_type="cv",
+        entity_id=res.get("target_career_id", "cv"),
+        summary=f"توليد CV ({res.get('language', 'en').upper()} / {res.get('template', 'executive')}): {res.get('target_title', '')} — ATS {res.get('ats_score', 0)}%",
+        details={"ai_enhanced": res.get("ai_enhanced", False), "ats_score": res.get("ats_score", 0)},
+        fallback_actor=payload.full_name or "مستخدم",
+    )
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +596,17 @@ def upsert_my_company(
     recruiter: UserProfile = Depends(require_recruiter),
     db: Session = Depends(get_db),
 ):
-    return enterprise_service.upsert_my_company(db, recruiter, payload)
+    res = enterprise_service.upsert_my_company(db, recruiter, payload)
+    _log_user_action(
+        db,
+        recruiter,
+        action="company_updated",
+        entity_type="company",
+        entity_id=res.get("id", "CMP"),
+        summary=f"تحديث ملف الشركة الموثّقة: {res.get('name', '')}",
+        details={"company_id": res.get("id")},
+    )
+    return res
 
 
 @router.get("/companies/{company_id}", tags=["بوابة الشركات B2B"], summary="صفحة ملف الشركة الموثّقة بالخريطة والوظائف والتدريبات المفتوحة")
@@ -549,7 +647,7 @@ def init_application_onboarding(
     app_row = db.get(JobApplication, app_id)
     if app_row is None:
         raise HTTPException(status_code=404, detail="طلب التوظيف غير موجود.")
-    if recruiter is not None:
+    if recruiter is not None and recruiter.role != "admin":
         job = db.get(JobPosting, app_row.job_id)
         if job and job.posted_by_profile_id and job.posted_by_profile_id != recruiter.id:
             raise HTTPException(status_code=403, detail="يمكنك تفعيل مسوغات التعيين لوظائفك فقط.")
@@ -564,7 +662,17 @@ def update_onboarding_task(
     current_user: UserProfile = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    return enterprise_service.update_onboarding_task(db, task_id, payload.status, current_user)
+    res = enterprise_service.update_onboarding_task(db, task_id, payload.status, current_user)
+    _log_user_action(
+        db,
+        current_user,
+        action="onboarding_updated",
+        entity_type="onboarding",
+        entity_id=str(task_id),
+        summary=f"تحديث مستند مسوغات التعيين #{task_id} إلى الحالة: {payload.status}",
+        details={"task_id": task_id, "status": payload.status},
+    )
+    return res
 
 
 @router.get("/jobs/{job_id}/custom-questions", tags=["بوابة الشركات B2B"], summary="عرض أسئلة الاختبار المخصصة التي أضافتها الشركة لهذه الوظيفة")
@@ -573,7 +681,7 @@ def list_job_custom_questions(
     current_user: Optional[UserProfile] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    include_answers = bool(current_user is not None and current_user.role == "recruiter")
+    include_answers = bool(current_user is not None and current_user.role in {"recruiter", "admin"})
     return enterprise_service.list_custom_questions(db, job_id, include_answers=include_answers)
 
 
@@ -627,7 +735,7 @@ def export_recruiter_candidates_csv(
     user = _resolve_session_user(db, raw_token)
     if user is None:
         raise HTTPException(status_code=401, detail="انتهت صلاحية الجلسة — يرجى تسجيل الدخول مجددًا.")
-    if user.role != "recruiter":
+    if user.role not in {"recruiter", "admin"}:
         raise HTTPException(status_code=403, detail="تصدير ملف المرشحين مخصص لمسؤولي التوظيف فقط.")
 
     csv_text = enterprise_service.export_candidates_csv(db, recruiter_user=user, job_id=job_id)
@@ -641,7 +749,7 @@ def export_recruiter_candidates_csv(
 @router.get("/meta", tags=["عام"], summary="المجالات والقواعد الستة ومسمّيات الحالات")
 def meta():
     return {
-        "app": {"name": "RULE BRIDGE", "tagline": "بوابة الشركات والتوظيف والتأهيل والذكاء الاصطناعي للأوراق الرسمية في مصر", "version": "4.1.0"},
+        "app": {"name": "RULE BRIDGE", "tagline": "بوابة الشركات والتوظيف والتأهيل والذكاء الاصطناعي للأوراق الرسمية في مصر", "version": "4.2.0"},
         "domains": [
             {
                 "code": code,
@@ -654,6 +762,7 @@ def meta():
             for code, meta_item in DOMAINS.items()
         ],
         "admin_pin_required": is_admin_pin_required(),
+        "auth_required": is_auth_gate_enabled(),
         "domain_labels": DOMAIN_LABELS,
         "risk_labels": RISK_LABELS,
         "risk_approval": RISK_APPROVAL,
@@ -716,13 +825,110 @@ def guide_smart_search(
     client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (
         request.client.host if request.client else ""
     )
-    return guide_service.smart_search(
+    res = guide_service.smart_search(
         db,
         q=q,
         domain=domain,
         use_ai=use_ai,
         current_user=current_user,
         client_ip=client_ip,
+    )
+    if (q or "").strip() and current_user is not None:
+        _log_user_action(
+            db,
+            current_user,
+            action="docs_searched",
+            entity_type="guide",
+            entity_id=res.get("inferred_domain") or "docs",
+            summary=f"بحث في الأوراق الرسمية: «{q.strip()[:80]}»",
+            details={"domain": domain, "understood": res.get("understood", False)},
+        )
+    return res
+
+
+# ---------------------------------------------------------------------------
+# مركز إدارة النظام والصلاحيات ومراقبة الأنشطة (RULE BRIDGE 4.2 Admin Command Center)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/admin/overview", tags=["إدارة النظام والصلاحيات"], summary="إحصائيات شاملة للمستخدمين والأنشطة والجلسات النشطة (للأدمن فقط)")
+def admin_overview(
+    _admin: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.get_admin_overview(db)
+
+
+@router.get("/admin/users", tags=["إدارة النظام والصلاحيات"], summary="قائمة جميع الحسابات المسجلة مع الصلاحيات وعدد مرات الدخول وآخر نشاط (للأدمن فقط)")
+def admin_list_users(
+    q: str = Query(default=""),
+    role: str = Query(default=""),
+    status: str = Query(default=""),
+    _admin: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.list_admin_users(db, q=q, role=role, status=status)
+
+
+@router.get("/admin/users/{user_id}/activity", tags=["إدارة النظام والصلاحيات"], summary="السجل التفصيلي الكامل لكل ما قام به مستخدم محدد (للأدمن فقط)")
+def admin_user_activity(
+    user_id: str,
+    limit: int = Query(default=80, ge=1, le=300),
+    _admin: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.get_user_activity_timeline(db, user_id, limit=limit)
+
+
+@router.post("/admin/users", tags=["إدارة النظام والصلاحيات"], summary="إنشاء حساب جديد مباشرة بصلاحية محددة (باحث / شركة / أدمن)")
+def admin_create_user(
+    payload: schemas.AdminUserCreateIn,
+    admin_user: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.admin_create_user(db, payload, admin_user)
+
+
+@router.patch("/admin/users/{user_id}", tags=["إدارة النظام والصلاحيات"], summary="تعديل صلاحية مستخدم أو إيقاف/تفعيل حسابه (للأدمن فقط)")
+def admin_update_user(
+    user_id: str,
+    payload: schemas.AdminUserUpdateIn,
+    admin_user: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.admin_update_user(db, user_id, payload, admin_user)
+
+
+@router.get("/admin/activity", tags=["إدارة النظام والصلاحيات"], summary="السجل الحي الشامل لجميع أنشطة المستخدمين على المنصة (للأدمن فقط)")
+def admin_activity(
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    limit: int = Query(default=150, ge=1, le=500),
+    _admin: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return admin_service.list_admin_activity(db, q=q, action=action, limit=limit)
+
+
+@router.get("/admin/export-users-csv", tags=["إدارة النظام والصلاحيات"], summary="تصدير جدول جميع المستخدمين المسجلين لملف Excel CSV بترميز عربي")
+def admin_export_users_csv(
+    token: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+    db: Session = Depends(get_db),
+):
+    raw_token = extract_bearer_token(authorization) or (token.strip() if token else None)
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="يلزم تسجيل الدخول كمدير للنظام لتصدير المستخدمين.")
+    user = _resolve_session_user(db, raw_token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="جلسة الدخول غير صالحة أو منتهية.")
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="التصدير متاح لمدير النظام (Admin) فقط.")
+    csv_text = admin_service.export_admin_users_csv(db)
+    return Response(
+        content=csv_text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="rule-bridge-users.csv"'},
     )
 
 

@@ -733,3 +733,34 @@ class AITestIn(BaseModel):
     openai_model: Optional[str] = Field(default=None, max_length=120)
     ollama_url: Optional[str] = Field(default=None, max_length=200)
     ollama_model: Optional[str] = Field(default=None, max_length=120)
+
+
+# ---------------------------------------------------------------------------
+# نظام الصلاحيات وإدارة المستخدمين (RULE BRIDGE 4.2 Admin RBAC)
+# ---------------------------------------------------------------------------
+
+AdminRoleChoice = Literal["job_seeker", "recruiter", "admin"]
+
+
+class AdminUserUpdateIn(BaseModel):
+    role: Optional[AdminRoleChoice] = None
+    is_active: Optional[bool] = None
+    new_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
+
+
+class AdminUserCreateIn(BaseModel):
+    full_name: str = Field(min_length=2, max_length=160)
+    email: str = Field(min_length=5, max_length=180)
+    password: str = Field(min_length=6, max_length=128)
+    role: AdminRoleChoice = "job_seeker"
+    phone: str = Field(default="", max_length=40)
+    city: str = Field(default="القاهرة", max_length=80)
+    company_name: str = Field(default="", max_length=160)
+
+    @field_validator("email")
+    @classmethod
+    def clean_admin_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
+            raise ValueError("يرجى إدخال بريد إلكتروني صحيح")
+        return cleaned
