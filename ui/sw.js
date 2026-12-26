@@ -1,4 +1,4 @@
-const CACHE = "rulebridge-shell-v15";
+const CACHE = "rulebridge-shell-v16";
 const ASSETS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

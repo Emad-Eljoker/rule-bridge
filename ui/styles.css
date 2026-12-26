@@ -1618,8 +1618,72 @@ svg.segno-qr {
 }
 .cert-review-ico { display: inline-flex; align-items: center; }
 
+.cert-orient-toggle {
+  display: inline-flex;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+.cert-orient-toggle .cv-seg-btn {
+  min-width: auto;
+  padding: 6px 12px;
+  font-size: 0.77rem;
+}
+
+/* وضع الشهادة بالعرض (A4 Landscape — تصميم الدبلومة الكلاسيكي الفاخر) */
+.cert-diploma.is-landscape .cert-diploma-banner {
+  padding: 14px 26px;
+}
+.cert-diploma.is-landscape .cert-diploma-body {
+  padding: 18px 30px 14px;
+}
+.cert-diploma.is-landscape .cert-recipient {
+  font-size: 2rem;
+  margin: 6px 0 6px;
+}
+.cert-diploma.is-landscape .cert-gold-rule {
+  margin-bottom: 10px;
+}
+.cert-diploma.is-landscape .cert-statement {
+  margin-bottom: 8px;
+  font-size: 0.88rem;
+}
+.cert-diploma.is-landscape .cert-track-pill {
+  padding: 6px 20px;
+  font-size: 1rem;
+  margin-bottom: 14px;
+}
+.cert-diploma.is-landscape .cert-kpi-strip {
+  margin-bottom: 12px;
+}
+.cert-diploma.is-landscape .cert-kpi-box {
+  padding: 9px 10px;
+}
+.cert-diploma.is-landscape .cert-skills-panel {
+  padding: 11px 15px;
+}
+.cert-diploma.is-landscape .cert-skills-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.cert-diploma.is-landscape .cert-diploma-footer {
+  padding: 13px 30px 15px;
+}
+.cert-diploma.is-landscape .qr-box {
+  width: 148px;
+  flex-basis: 148px;
+  padding: 8px 10px 7px;
+}
+.cert-diploma.is-landscape .qr-svg-wrap {
+  width: 116px;
+  height: 116px;
+  margin-bottom: 4px;
+}
+
 @media (max-width: 720px) {
-  .cert-kpi-strip, .cert-skills-grid { grid-template-columns: 1fr; }
+  .cert-kpi-strip, .cert-skills-grid, .cert-diploma.is-landscape .cert-skills-grid { grid-template-columns: 1fr; }
   .cert-diploma-body, .cert-diploma-footer { padding: 18px 16px; }
   .cert-recipient { font-size: 1.55rem; }
 }
@@ -3421,16 +3485,29 @@ svg.segno-qr {
   .cv-paper.tpl-harvard {
     padding: 15mm 16mm !important;
   }
-  .cert-diploma {
+  .cert-diploma.is-portrait {
     border-radius: 0 !important;
     box-shadow: none !important;
     width: 210mm !important;
-    min-height: 297mm !important;
+    height: 297mm !important;
     margin: 0 auto !important;
-    padding: 9mm !important;
+    padding: 8mm !important;
     display: flex !important;
     flex-direction: column !important;
-    page-break-after: auto;
+    overflow: hidden !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+  .cert-diploma.is-landscape {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 auto !important;
+    padding: 7mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
     print-color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
   }

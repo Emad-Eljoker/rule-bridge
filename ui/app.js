@@ -4022,23 +4022,32 @@
 
     const shortVerifyDisplay = String(cert.verify_url || "").replace(/^https?:\/\//i, "");
     const statusBadgeText = cert.passed ? "شهادة اجتياز معتمدة وموثّقة · VERIFIED" : "تقرير تقييم مهارات (تحتاج إعادة للاجتياز)";
+    const orient = route.query.orient === "portrait" ? "portrait" : "landscape";
 
     return `
       <div class="page-head no-print">
         <div>
           <h1>الشهادة الموثّقة وتقرير التقييم بالـ QR</h1>
-          <p>شهادة رسمية جاهزة للطباعة وحفظ PDF بدقة A4، مع رمز QR حقيقي قابل للمسح الفوري بأي هاتف للتحقق من النتيجة.</p>
+          <p>اختر اتجاه الشهادة (بالعرض Landscape الكلاسيكي أو بالطول Portrait) واحفظها كـ PDF فاخر من صفحة A4 واحدة.</p>
         </div>
         <div class="page-actions">
+          <div class="cert-orient-toggle" role="group" aria-label="اتجاه الشهادة">
+            <button type="button" class="cv-seg-btn ${orient === "landscape" ? "active" : ""}" data-action="cert-set-orient" data-orient="landscape">
+              بالعرض (Landscape)
+            </button>
+            <button type="button" class="cv-seg-btn ${orient === "portrait" ? "active" : ""}" data-action="cert-set-orient" data-orient="portrait">
+              بالطول (Portrait)
+            </button>
+          </div>
           <button type="button" class="btn ok" data-action="print-cert-only">${svgIcon("award", 16)} تحميل الشهادة فقط (PDF صفحة واحدة)</button>
-          <button type="button" class="btn" data-action="print-page">${svgIcon("printer", 16)} طباعة التقرير الكامل بالأسئلة</button>
+          <button type="button" class="btn" data-action="print-page">${svgIcon("printer", 16)} التقرير الكامل بالأسئلة</button>
           <button type="button" class="btn soft" data-action="copy-text" data-copy="${esc(cert.verify_url)}">${svgIcon("copy", 16)} نسخ رابط التحقق</button>
           <a class="btn ghost" href="#/cv?career=${encodeURIComponent(cert.career_id)}">${svgIcon("file-text", 16)} إضافتها في الـ CV</a>
         </div>
       </div>
 
       <!-- الصفحة الأولى: الشهادة التنفيذية الفاخرة (A4 Luxury Official Certificate) -->
-      <section class="cert-diploma ${cert.passed ? "is-passed" : "is-retry"}">
+      <section class="cert-diploma ${cert.passed ? "is-passed" : "is-retry"} is-${orient}" id="cert-diploma-el" data-orient="${orient}">
         <div class="cert-gold-frame">
           <span class="cert-corner tl" aria-hidden="true"></span>
           <span class="cert-corner tr" aria-hidden="true"></span>
@@ -6056,12 +6065,48 @@
       return;
     }
     if (action === "close-modal") { $("#modal-root").innerHTML = ""; return; }
+    function applyDynamicPrintPageRule(orient) {
+      let styleEl = $("#rb-dynamic-print-page");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "rb-dynamic-print-page";
+        document.head.appendChild(styleEl);
+      }
+      if (orient === "landscape") {
+        styleEl.textContent = "@media print { @page { size: A4 landscape; margin: 0; } }";
+      } else if (orient === "portrait") {
+        styleEl.textContent = "@media print { @page { size: A4 portrait; margin: 0; } }";
+      } else {
+        styleEl.textContent = "";
+      }
+    }
+
+    if (action === "cert-set-orient") {
+      const nextOrient = target.dataset.orient === "portrait" ? "portrait" : "landscape";
+      const dip = $("#cert-diploma-el");
+      if (dip) {
+        dip.classList.toggle("is-landscape", nextOrient === "landscape");
+        dip.classList.toggle("is-portrait", nextOrient === "portrait");
+        dip.dataset.orient = nextOrient;
+      }
+      $$('[data-action="cert-set-orient"]').forEach((b) =>
+        b.classList.toggle("active", b.dataset.orient === nextOrient)
+      );
+      toast(nextOrient === "landscape" ? "تم ضبط الشهادة بالعرض (A4 Landscape)" : "تم ضبط الشهادة بالطول (A4 Portrait)", "ok");
+      return;
+    }
+
     if (action === "print-page") {
       document.body.classList.remove("print-cert-only");
+      const dip = $("#cert-diploma-el");
+      applyDynamicPrintPageRule(dip ? (dip.dataset.orient || "landscape") : "");
       window.print();
       return;
     }
     if (action === "print-cert-only") {
+      const dip = $("#cert-diploma-el");
+      const orient = dip ? (dip.dataset.orient || "landscape") : "landscape";
+      applyDynamicPrintPageRule(orient);
       document.body.classList.add("print-cert-only");
       const cleanup = () => {
         document.body.classList.remove("print-cert-only");
@@ -6069,7 +6114,7 @@
       };
       window.addEventListener("afterprint", cleanup);
       window.print();
-      setTimeout(cleanup, 1200);
+      setTimeout(cleanup, 1500);
       return;
     }
 
