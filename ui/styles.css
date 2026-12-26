@@ -1363,55 +1363,408 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .progress-fill.ok { background: var(--ok); }
 .progress-fill.warn { background: var(--warn); }
 
-/* --------------------------------------------------------------- منشئ الـ CV الذكي */
+/* --------------------------------------------------------------- استوديو السيرة الذاتية الاحترافي (Executive AI ATS CV Studio) */
 
 .cv-layout {
   display: grid;
-  gap: 20px;
-  grid-template-columns: 0.95fr 1.05fr;
+  gap: 22px;
+  grid-template-columns: minmax(340px, 0.88fr) minmax(0, 1.18fr);
   align-items: start;
 }
-.cv-paper {
-  background: #fff;
-  color: #0f172a;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  padding: 28px 30px;
-  box-shadow: var(--shadow-lg);
+.cv-studio-controls {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
 }
-.cv-paper-head {
-  border-bottom: 2.5px solid #1d4ed8;
-  padding-bottom: 14px;
-  margin-bottom: 16px;
-}
-.cv-paper-head h2 { margin: 0; font-size: 1.5rem; font-weight: 900; color: #0f172a; }
-.cv-paper-head .cv-role { font-size: 0.96rem; font-weight: 800; color: #1d4ed8; margin-top: 2px; }
-.cv-contacts {
+.cv-ctrl-label {
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: var(--ink-2);
+  margin-bottom: 6px;
   display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  font-size: 0.8rem;
-  color: #475569;
+  align-items: center;
+  gap: 6px;
 }
-.cv-sec { margin-bottom: 16px; }
-.cv-sec h4 {
-  margin: 0 0 8px;
-  font-size: 0.92rem;
+.cv-seg-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cv-seg-btn {
+  flex: 1 1 0;
+  min-width: 96px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cv-seg-btn:hover { border-color: var(--primary, #1d4ed8); color: var(--primary, #1d4ed8); }
+.cv-seg-btn.active {
+  background: var(--primary, #1d4ed8);
+  border-color: var(--primary, #1d4ed8);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(29, 78, 216, 0.24);
+}
+.cv-ats-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 100%);
+  border: 1px solid #bae6fd;
+  margin-bottom: 14px;
+}
+.cv-ats-tips {
+  margin: 8px 0 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 3px;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+.cv-ai-btn {
+  width: 100%;
+  justify-content: center;
+  background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 55%, #0d9488 100%);
+  color: #fff;
+  border: none;
+  padding: 11px 16px;
+  font-weight: 800;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.25);
+}
+.cv-ai-btn:hover { filter: brightness(1.06); }
+.cv-ai-btn:disabled { opacity: 0.72; cursor: wait; }
+
+/* ورقة الـ A4 التنفيذية */
+.cv-preview-frame {
+  position: sticky;
+  top: 74px;
+}
+.cv-paper {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.14);
+  min-height: 920px;
+  display: flex;
+  flex-direction: column;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.cv-paper[dir="ltr"] {
+  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+  text-align: left;
+}
+.cv-paper[dir="rtl"] {
+  font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+  text-align: right;
+}
+
+/* قالب 1: Executive Navy (ترويسة كحلي فاخرة + عمودين متوازنين) */
+.cv-paper.tpl-executive .cv-exec-banner {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 62%, #0f4c5c 100%);
+  color: #ffffff;
+  padding: 26px 30px 22px;
+}
+.cv-exec-banner h2 {
+  margin: 0;
+  font-size: 1.72rem;
+  font-weight: 900;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: #ffffff;
+}
+.cv-exec-banner .cv-role {
+  margin-top: 5px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+.cv-exec-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.77rem;
+  color: #e2e8f0;
+}
+.cv-contact-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  word-break: break-word;
+}
+.cv-contact-item svg { opacity: 0.85; flex-shrink: 0; }
+.cv-exec-body {
+  display: grid;
+  grid-template-columns: 1.46fr 0.82fr;
+  flex: 1 1 auto;
+}
+.cv-exec-main {
+  padding: 22px 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+}
+.cv-exec-side {
+  background: #f8fafc;
+  border-inline-start: 1px solid #e2e8f0;
+  padding: 22px 20px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* قالب 2: Harvard Classic ATS (عمود واحد قياسي — أعلى توافق مع أنظمة ATS العالمية) */
+.cv-paper.tpl-harvard {
+  padding: 28px 34px 30px;
+}
+.cv-harvard-head {
+  text-align: center;
+  padding-bottom: 13px;
+  margin-bottom: 16px;
+  border-bottom: 2.2px solid #0f172a;
+}
+.cv-harvard-head h2 {
+  margin: 0;
+  font-size: 1.75rem;
   font-weight: 900;
   color: #0f172a;
-  border-bottom: 1px solid #e2e8f0;
-  padding-bottom: 4px;
+  letter-spacing: 0.02em;
 }
-.cv-sec ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 5px; font-size: 0.85rem; }
-.cv-skills-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
-.cv-skill-tag {
-  padding: 3px 10px;
-  border-radius: 6px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
+.cv-harvard-head .cv-role {
+  margin-top: 3px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #1e40af;
+}
+.cv-harvard-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: #334155;
+}
+.cv-harvard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+/* قالب 3: Modern Accent Split (شريط جانبي داكن أنيق + محتوى رئيسي أبيض) */
+.cv-paper.tpl-modern_split {
+  display: grid;
+  grid-template-columns: 0.78fr 1.52fr;
+}
+.cv-split-aside {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 26px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.cv-split-aside h2 {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 900;
+  line-height: 1.25;
+  color: #ffffff;
+}
+.cv-split-aside .cv-role {
+  margin-top: 5px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #38bdf8;
+}
+.cv-split-aside .cv-sec-title {
+  color: #7dd3fc;
+  border-bottom-color: rgba(148, 163, 184, 0.28);
+}
+.cv-split-aside .cv-skill-tag {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #f1f5f9;
+}
+.cv-split-aside .cv-skill-group-name { color: #cbd5e1; }
+.cv-split-aside .cv-edu-inst,
+.cv-split-aside .cv-edu-year,
+.cv-split-aside .cv-lang-list { color: #cbd5e1; }
+.cv-split-aside .cv-qr-card {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+.cv-split-main {
+  padding: 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  background: #ffffff;
+}
+
+/* العناصر المشتركة الفاخرة داخل كل القوالب */
+.cv-sec { margin: 0; }
+.cv-sec-title {
+  margin: 0 0 9px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0f172a;
+  border-bottom: 1.6px solid #cbd5e1;
+  padding-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cv-paper[dir="rtl"] .cv-sec-title {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.9rem;
+}
+.cv-summary-text {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.65;
+  color: #1e293b;
+}
+.cv-paper.tpl-executive .cv-summary-text {
+  padding-inline-start: 11px;
+  border-inline-start: 3px solid #0284c7;
+}
+.cv-entry {
+  margin-bottom: 12px;
+}
+.cv-entry:last-child { margin-bottom: 0; }
+.cv-entry-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cv-entry-title {
+  font-size: 0.87rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.cv-entry-period {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cv-paper.tpl-harvard .cv-entry-period {
+  background: transparent;
+  color: #475569;
+  padding: 0;
+}
+.cv-entry-sub {
   font-size: 0.78rem;
   font-weight: 700;
+  color: #475569;
+  margin-top: 2px;
+}
+.cv-tech-line {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0f766e;
+  margin-top: 2px;
+}
+.cv-bullets {
+  margin: 5px 0 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: #334155;
+}
+.cv-skill-group { margin-bottom: 10px; }
+.cv-skill-group:last-child { margin-bottom: 0; }
+.cv-skill-group-name {
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: #475569;
+  margin-bottom: 5px;
+}
+.cv-skills-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+.cv-skill-tag {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.cv-edu-deg { font-size: 0.82rem; font-weight: 800; line-height: 1.4; }
+.cv-edu-inst { font-size: 0.76rem; color: #475569; margin-top: 2px; }
+.cv-edu-year { font-size: 0.74rem; font-weight: 700; color: #0369a1; margin-top: 2px; }
+.cv-lang-list {
+  margin: 0;
+  padding-inline-start: 15px;
+  display: grid;
+  gap: 3px;
+  font-size: 0.77rem;
+  color: #334155;
+}
+.cv-qr-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  margin-bottom: 8px;
+}
+.cv-qr-card:last-child { margin-bottom: 0; }
+.cv-qr-mini {
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  background: #fff;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cv-qr-mini svg { width: 100%; height: 100%; display: block; }
+.cv-qr-meta { font-size: 0.73rem; line-height: 1.4; min-width: 0; }
+.cv-qr-meta b { display: block; font-size: 0.76rem; }
+.cv-qr-code { font-family: monospace; font-size: 0.7rem; opacity: 0.85; }
+
+@media (max-width: 1040px) {
+  .cv-layout { grid-template-columns: 1fr; }
+  .cv-preview-frame { position: static; }
+}
+@media (max-width: 680px) {
+  .cv-exec-body, .cv-paper.tpl-modern_split { grid-template-columns: 1fr; }
+  .cv-exec-side { border-inline-start: none; border-top: 1px solid #e2e8f0; }
 }
 
 /* --------------------------------------------------------------- صفحة المصادقة (تسجيل الدخول / إنشاء حساب) */
@@ -2768,7 +3121,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 @media print {
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4; margin: 0; }
   .no-print, .site-header, .site-footer, .toast-wrap, #modal-root, #ai-fab { display: none !important; }
   body, .shell, .page-wrap {
     background: #fff !important;
@@ -2777,10 +3130,24 @@ button, input, select, textarea { font: inherit; color: inherit; }
     max-width: 100% !important;
   }
   .cv-layout { display: block !important; }
-  .cv-paper, .cert-sheet {
+  .cv-preview-frame { position: static !important; }
+  .cv-paper {
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    width: 210mm !important;
+    min-height: 297mm !important;
+    margin: 0 auto !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+  .cv-paper.tpl-harvard {
+    padding: 15mm 16mm !important;
+  }
+  .cert-sheet {
     border: none !important;
     box-shadow: none !important;
-    padding: 4px !important;
+    padding: 12mm !important;
     page-break-inside: avoid;
   }
   .cert-sheet .grid { break-inside: auto; }

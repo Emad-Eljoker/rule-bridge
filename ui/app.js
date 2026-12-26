@@ -154,6 +154,8 @@
     "key": '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
     "zap": '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
     "info": '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    "mail": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   };
 
   function svgIcon(name, size) {
@@ -1626,7 +1628,7 @@
     if (!fab) return;
     const isLive = Boolean(state.aiStatus && state.aiStatus.is_live_ai);
     fab.innerHTML = `${svgIcon("sparkles", 17)}<span>اسأل الـ AI</span>${isLive ? '<span class="ai-fab-dot" aria-hidden="true"></span>' : ""}`;
-    fab.hidden = viewName === "ai";
+    fab.hidden = viewName === "ai" || viewName === "cv";
   }
 
   async function fetchAiStatus(force) {
@@ -4097,12 +4099,91 @@
       </div>`;
   };
 
-  // ---- 9) منشئ الـ CV الذكي (#/cv) -----------------------------------------
+  // ---- 9) استوديو السيرة الذاتية التنفيذي الذكي (#/cv) ---------------------
+
+  function cvCleanLinkLabel(url) {
+    return String(url || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
+  }
+
+  function cvStructProjToLines(list) {
+    return (list || []).map((p) => {
+      if (typeof p === "string") return p;
+      const b = (p.bullets && p.bullets[0]) ? p.bullets[0] : "";
+      return [p.name || "", p.tech || "", b].filter(Boolean).join(" | ");
+    }).join("\n");
+  }
+
+  function cvStructExpToLines(list) {
+    return (list || []).map((e) => {
+      if (typeof e === "string") return e;
+      const b = (e.bullets && e.bullets[0]) ? e.bullets[0] : "";
+      return [e.role || "", e.org || "", e.period || "", b].filter(Boolean).join(" | ");
+    }).join("\n");
+  }
+
+  function collectCvPayload(enhanceAi) {
+    const skills = ($("#cv-skills") && $("#cv-skills").value || "").split(/[،,]/).map((s) => s.trim()).filter(Boolean);
+    const projects = ($("#cv-projects") && $("#cv-projects").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const expItems = ($("#cv-experience") && $("#cv-experience").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const spoken = ($("#cv-languages") && $("#cv-languages").value || "").split(/[،,\n]/).map((s) => s.trim()).filter(Boolean);
+    const activeLang = (state.activeCv && state.activeCv.language) || "en";
+    const activeTpl = (state.activeCv && state.activeCv.template) || "executive";
+    return {
+      profile_id: state.profile ? state.profile.id : null,
+      career_id: ($("#cv-career") && $("#cv-career").value) || "frontend",
+      language: activeLang,
+      template: activeTpl,
+      enhance_with_ai: Boolean(enhanceAi),
+      full_name: ($("#cv-name") && $("#cv-name").value) || "",
+      email: ($("#cv-email") && $("#cv-email").value) || "",
+      phone: ($("#cv-phone") && $("#cv-phone").value) || "",
+      city: ($("#cv-city") && $("#cv-city").value) || "",
+      education: ($("#cv-edu") && $("#cv-edu").value) || "",
+      education_institution: ($("#cv-edu-inst") && $("#cv-edu-inst").value) || "",
+      graduation_year: ($("#cv-grad-year") && $("#cv-grad-year").value) || "",
+      summary: ($("#cv-summary") && $("#cv-summary").value) || "",
+      skills: skills,
+      projects: projects,
+      experience_items: expItems,
+      languages_spoken: spoken,
+      linkedin_url: ($("#cv-linkedin") && $("#cv-linkedin").value) || "",
+      github_url: ($("#cv-github") && $("#cv-github").value) || "",
+      portfolio_url: ($("#cv-portfolio") && $("#cv-portfolio").value) || "",
+      verify_origin: uiOrigin(),
+    };
+  }
+
+  function syncCvFormFromGenerated(gen) {
+    const cv = gen.cv || {};
+    const setVal = (sel, val) => { const el = $(sel); if (el && val !== undefined) el.value = val; };
+    setVal("#cv-name", cv.full_name || "");
+    setVal("#cv-city", cv.city || "");
+    setVal("#cv-edu", cv.education || "");
+    setVal("#cv-edu-inst", cv.education_institution || "");
+    setVal("#cv-grad-year", cv.graduation_year || "");
+    setVal("#cv-summary", cv.summary || "");
+    setVal("#cv-skills", (cv.skills || []).join(", "));
+    setVal("#cv-experience", cvStructExpToLines(cv.structured_experience || cv.experience));
+    setVal("#cv-projects", cvStructProjToLines(cv.structured_projects || cv.projects));
+    setVal("#cv-languages", (cv.languages_spoken || []).join(", "));
+    const badge = $("#cv-ats-badge");
+    if (badge) badge.textContent = "جاهزية ATS: " + gen.ats_score + "%";
+    const bar = $("#cv-ats-bar");
+    if (bar) bar.style.width = gen.ats_score + "%";
+    const tipsEl = $("#cv-ats-tips");
+    if (tipsEl && Array.isArray(gen.ats_tips)) {
+      tipsEl.innerHTML = gen.ats_tips.map((t) => `<li>${esc(t)}</li>`).join("");
+    }
+    const prev = $("#cv-preview-root");
+    if (prev) prev.innerHTML = renderCvPaperHtml(gen);
+  }
 
   views.cv = async function (route) {
     const careers = await ensureCareers();
     const careerId = route.query.career || (careers[0] && careers[0].id) || "frontend";
     const jobId = route.query.job || "";
+    const initLang = route.query.lang === "ar" ? "ar" : "en";
+    const initTpl = ["executive", "harvard", "modern_split"].includes(route.query.tpl) ? route.query.tpl : "executive";
 
     const generated = await api("/api/cv/generate", {
       method: "POST",
@@ -4110,6 +4191,9 @@
         profile_id: state.profile ? state.profile.id : null,
         career_id: careerId,
         job_id: jobId || null,
+        language: initLang,
+        template: initTpl,
+        verify_origin: uiOrigin(),
       },
     });
     state.activeCv = generated;
@@ -4123,8 +4207,8 @@
     return `
       <div class="page-head no-print">
         <div>
-          <h1>منشئ السيرة الذاتية الذكي (ATS CV Builder)</h1>
-          <p>يبني لك CV احترافي مخصص للوظيفة المطلوبة، يضيف الكلمات المفتاحية تلقائيًا، ويرفق شهادات الـ QR التي اجتزتها.</p>
+          <h1>استوديو السيرة الذاتية التنفيذي (AI ATS CV Studio)</h1>
+          <p>3 قوالب A4 احترافية للطباعة وPDF، دعم كامل للإنجليزية ATS أو العربية RTL، صياغة ذكية عبر Gemini AI، وإرفاق رمز QR للتحقق من شهاداتك.</p>
         </div>
         <div class="page-actions">
           <button type="button" class="btn ok" data-action="print-page">${svgIcon("printer", 16)} طباعة / حفظ الـ CV كـ PDF</button>
@@ -4135,15 +4219,59 @@
       <div class="cv-layout">
         <div class="card no-print">
           <div class="card-head">
-            <h3>${svgIcon("sliders", 18)} تخصيص الـ CV للوظيفة</h3>
+            <h3>${svgIcon("sliders", 18)} إعداد وتخصيص السيرة الذاتية</h3>
             <span class="spacer"></span>
             <span class="chip ok" id="cv-ats-badge">جاهزية ATS: ${generated.ats_score}%</span>
+          </div>
+
+          <div class="cv-ats-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+              <span class="small" style="font-weight:900;color:var(--ink)">تقييم التوافق مع أنظمة الفرز ATS</span>
+              <span class="small muted">${generated.ats_breakdown ? `تطابق المهارات ${generated.ats_breakdown.keyword_match_pct}%` : ""}</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ok" id="cv-ats-bar" style="width:${generated.ats_score}%"></div>
+            </div>
+            <ul class="cv-ats-tips" id="cv-ats-tips">
+              ${(generated.ats_tips || []).map((t) => `<li>${esc(t)}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="cv-studio-controls">
+            <div>
+              <div class="cv-ctrl-label">${svgIcon("globe", 14)} لغة واتجاه السيرة الذاتية</div>
+              <div class="cv-seg-group">
+                <button type="button" class="cv-seg-btn ${generated.language === "en" ? "active" : ""}" data-action="cv-set-lang" data-lang="en">
+                  English ATS (موصى به للشركات)
+                </button>
+                <button type="button" class="cv-seg-btn ${generated.language === "ar" ? "active" : ""}" data-action="cv-set-lang" data-lang="ar">
+                  عربي تنفيذي (RTL)
+                </button>
+              </div>
+            </div>
+            <div>
+              <div class="cv-ctrl-label">${svgIcon("layout", 14)} قالب التصميم الاحترافي (A4)</div>
+              <div class="cv-seg-group">
+                <button type="button" class="cv-seg-btn ${generated.template === "executive" ? "active" : ""}" data-action="cv-set-tpl" data-tpl="executive">
+                  Executive Navy
+                </button>
+                <button type="button" class="cv-seg-btn ${generated.template === "harvard" ? "active" : ""}" data-action="cv-set-tpl" data-tpl="harvard">
+                  Harvard ATS
+                </button>
+                <button type="button" class="cv-seg-btn ${generated.template === "modern_split" ? "active" : ""}" data-action="cv-set-tpl" data-tpl="modern_split">
+                  Modern Split
+                </button>
+              </div>
+            </div>
+            <button type="button" class="btn cv-ai-btn" id="btn-cv-ai-enhance" data-action="cv-ai-enhance">
+              ${svgIcon("sparkles", 16)} صياغة وتحسين احترافي بالذكاء الاصطناعي (Gemini AI)
+            </button>
           </div>
 
           <form id="cv-builder-form">
             <div class="form-grid">
               <div class="field full">
-                <label for="cv-career">الوظيفة المستهدفة (توليد المهارات والكلمات المفتاحية تلقائيًا)</label>
+                <label for="cv-career">الوظيفة المستهدفة (تخصيص المهارات والكلمات المفتاحية تلقائيًا)</label>
                 <select id="cv-career">${careerOpts}</select>
               </div>
               <div class="field">
@@ -4151,7 +4279,7 @@
                 <input id="cv-name" value="${esc(cv.full_name)}" />
               </div>
               <div class="field">
-                <label for="cv-city">المدينة</label>
+                <label for="cv-city">المدينة / الدولة</label>
                 <input id="cv-city" value="${esc(cv.city)}" />
               </div>
               <div class="field">
@@ -4163,20 +4291,36 @@
                 <input id="cv-phone" dir="ltr" value="${esc(cv.phone)}" />
               </div>
               <div class="field full">
-                <label for="cv-edu">المؤهل الدراسي</label>
+                <label for="cv-edu">الدرجة العلمية / المؤهل الدراسي</label>
                 <input id="cv-edu" value="${esc(cv.education)}" />
               </div>
-              <div class="field full">
-                <label for="cv-summary">الملخص المهني (مولّد ذكيًا للوظيفة)</label>
-                <textarea id="cv-summary">${esc(cv.summary)}</textarea>
+              <div class="field">
+                <label for="cv-edu-inst">الجامعة / المعهد</label>
+                <input id="cv-edu-inst" value="${esc(cv.education_institution || "")}" />
+              </div>
+              <div class="field">
+                <label for="cv-grad-year">سنة التخرج</label>
+                <input id="cv-grad-year" value="${esc(cv.graduation_year || "")}" placeholder="2025" />
               </div>
               <div class="field full">
-                <label for="cv-skills">المهارات (مفصولة بفاصلة)</label>
-                <input id="cv-skills" value="${esc((cv.skills || []).join("، "))}" />
+                <label for="cv-summary">الملخص التنفيذي (Executive Summary)</label>
+                <textarea id="cv-summary" rows="3">${esc(cv.summary)}</textarea>
               </div>
               <div class="field full">
-                <label for="cv-projects">أهم المشاريع (سطر لكل مشروع)</label>
-                <textarea id="cv-projects">${esc((cv.projects || []).join("\n"))}</textarea>
+                <label for="cv-skills">المهارات الأساسية (مفصولة بفاصلة)</label>
+                <input id="cv-skills" value="${esc((cv.skills || []).join(", "))}" />
+              </div>
+              <div class="field full">
+                <label for="cv-experience">الخبرات والتدريب (سطر لكل خبرة: المسمى | الشركة | الفترة | الإنجاز)</label>
+                <textarea id="cv-experience" rows="3">${esc(cvStructExpToLines(cv.structured_experience || cv.experience))}</textarea>
+              </div>
+              <div class="field full">
+                <label for="cv-projects">أهم المشاريع العملية (سطر لكل مشروع: اسم المشروع | التقنيات | الأثر والنتيجة)</label>
+                <textarea id="cv-projects" rows="3">${esc(cvStructProjToLines(cv.structured_projects || cv.projects))}</textarea>
+              </div>
+              <div class="field full">
+                <label for="cv-languages">اللغات (مفصولة بفاصلة)</label>
+                <input id="cv-languages" value="${esc((cv.languages_spoken || []).join(", "))}" />
               </div>
               <div class="field">
                 <label for="cv-linkedin">LinkedIn (اختياري)</label>
@@ -4185,6 +4329,10 @@
               <div class="field">
                 <label for="cv-github">GitHub (اختياري)</label>
                 <input id="cv-github" dir="ltr" value="${esc(cv.github_url)}" placeholder="https://github.com/..." />
+              </div>
+              <div class="field full">
+                <label for="cv-portfolio">معرض الأعمال / الموقع الشخصي (اختياري)</label>
+                <input id="cv-portfolio" dir="ltr" value="${esc(cv.portfolio_url || "")}" placeholder="https://..." />
               </div>
             </div>
 
@@ -4199,68 +4347,199 @@
               </div>` : ""}
 
             <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn" type="submit">${svgIcon("sparkles", 16)} تحديث المعاينة وحساب ATS</button>
-              <button class="btn ok" type="button" data-action="print-page">${svgIcon("printer", 16)} تحميل PDF</button>
+              <button class="btn" type="submit">${svgIcon("check-circle", 16)} تحديث المعاينة وحساب ATS</button>
+              <button class="btn ok" type="button" data-action="print-page">${svgIcon("printer", 16)} تصدير PDF للطباعة</button>
             </div>
           </form>
         </div>
 
-        <div id="cv-preview-root">${renderCvPaperHtml(generated)}</div>
+        <div class="cv-preview-frame" id="cv-preview-root">${renderCvPaperHtml(generated)}</div>
       </div>`;
   };
 
   function renderCvPaperHtml(generated) {
-    const cv = generated.cv;
+    const cv = generated.cv || {};
+    const lang = generated.language === "ar" ? "ar" : "en";
+    const dir = lang === "ar" ? "rtl" : "ltr";
+    const tpl = ["executive", "harvard", "modern_split"].includes(generated.template) ? generated.template : "executive";
     const certs = cv.verified_certificates || [];
+    const sProjects = cv.structured_projects || (cv.projects || []).map((p) => ({ name: lang === "en" ? "Project" : "مشروع", tech: "", bullets: [p] }));
+    const sExp = cv.structured_experience || (cv.experience || []).map((e) => ({ role: cv.headline, org: "", period: "", bullets: [e] }));
+    const skillGroups = cv.skill_groups || [{ group: lang === "en" ? "Skills" : "المهارات", items: cv.skills || [] }];
+    const spoken = cv.languages_spoken || [];
+
+    const L = lang === "en" ? {
+      summary: "Professional Summary",
+      experience: "Experience & Training",
+      projects: "Key Projects",
+      skills: "Technical & Core Skills",
+      education: "Education",
+      languages: "Languages",
+      certs: "Verified Credentials (QR)",
+      contact: "Contact",
+      score: "Score",
+    } : {
+      summary: "الملخص المهني التنفيذي",
+      experience: "الخبرات العملية والتدريب",
+      projects: "المشاريع والتطبيقات العملية",
+      skills: "المهارات التقنية والمهنية",
+      education: "التعليم والمؤهل الدراسي",
+      languages: "اللغات",
+      certs: "شهادات موثّقة برمز QR",
+      contact: "بيانات التواصل",
+      score: "النتيجة",
+    };
+
+    const contactItems = [
+      cv.city ? `<span class="cv-contact-item">${svgIcon("map-pin", 12)} <span>${esc(cv.city)}</span></span>` : "",
+      cv.phone ? `<span class="cv-contact-item">${svgIcon("phone", 12)} <span dir="ltr">${esc(cv.phone)}</span></span>` : "",
+      cv.email ? `<span class="cv-contact-item">${svgIcon("mail", 12)} <span dir="ltr">${esc(cv.email)}</span></span>` : "",
+      cv.linkedin_url ? `<span class="cv-contact-item">${svgIcon("link", 12)} <span dir="ltr">${esc(cvCleanLinkLabel(cv.linkedin_url))}</span></span>` : "",
+      cv.github_url ? `<span class="cv-contact-item">${svgIcon("globe", 12)} <span dir="ltr">${esc(cvCleanLinkLabel(cv.github_url))}</span></span>` : "",
+      cv.portfolio_url ? `<span class="cv-contact-item">${svgIcon("external-link", 12)} <span dir="ltr">${esc(cvCleanLinkLabel(cv.portfolio_url))}</span></span>` : "",
+    ].filter(Boolean);
+
+    const summarySec = `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.summary)}</h4>
+        <p class="cv-summary-text">${esc(cv.summary || "")}</p>
+      </section>`;
+
+    const expSec = sExp.length ? `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.experience)}</h4>
+        ${sExp.map((e) => `
+          <div class="cv-entry">
+            <div class="cv-entry-head">
+              <span class="cv-entry-title">${esc(e.role || "")}</span>
+              ${e.period ? `<span class="cv-entry-period">${esc(e.period)}</span>` : ""}
+            </div>
+            ${e.org ? `<div class="cv-entry-sub">${esc(e.org)}</div>` : ""}
+            ${(e.bullets || []).length ? `<ul class="cv-bullets">${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+          </div>`).join("")}
+      </section>` : "";
+
+    const projSec = sProjects.length ? `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.projects)}</h4>
+        ${sProjects.map((p) => `
+          <div class="cv-entry">
+            <div class="cv-entry-head">
+              <span class="cv-entry-title">${esc(p.name || "")}</span>
+            </div>
+            ${p.tech ? `<div class="cv-tech-line">${esc(p.tech)}</div>` : ""}
+            ${(p.bullets || []).length ? `<ul class="cv-bullets">${p.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+          </div>`).join("")}
+      </section>` : "";
+
+    const skillsSec = `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.skills)}</h4>
+        ${skillGroups.map((g) => (g.items && g.items.length) ? `
+          <div class="cv-skill-group">
+            <div class="cv-skill-group-name">${esc(g.group)}</div>
+            <div class="cv-skills-wrap">
+              ${g.items.map((s) => `<span class="cv-skill-tag">${esc(s)}</span>`).join("")}
+            </div>
+          </div>` : "").join("")}
+      </section>`;
+
+    const eduSec = `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.education)}</h4>
+        <div class="cv-edu-deg">${esc(cv.education || "")}</div>
+        ${cv.education_institution ? `<div class="cv-edu-inst">${esc(cv.education_institution)}</div>` : ""}
+        ${cv.graduation_year ? `<div class="cv-edu-year">${esc(cv.graduation_year)}</div>` : ""}
+      </section>`;
+
+    const langSec = spoken.length ? `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.languages)}</h4>
+        <ul class="cv-lang-list">${spoken.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      </section>` : "";
+
+    const certsSec = certs.length ? `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.certs)}</h4>
+        ${certs.map((c) => `
+          <div class="cv-qr-card">
+            ${c.qr_svg ? `<div class="cv-qr-mini">${c.qr_svg}</div>` : ""}
+            <div class="cv-qr-meta">
+              <b>${esc(c.title)}</b>
+              <span>${esc(L.score)}: ${esc(c.percentage)}% · ${esc(c.issued_at || "")}</span>
+              <div class="cv-qr-code" dir="ltr">${esc(c.cert_code)}</div>
+            </div>
+          </div>`).join("")}
+      </section>` : "";
+
+    if (tpl === "harvard") {
+      return `
+        <div class="cv-paper tpl-harvard" dir="${dir}">
+          <header class="cv-harvard-head">
+            <h2>${esc(cv.full_name)}</h2>
+            <div class="cv-role">${esc(cv.headline)}</div>
+            <div class="cv-harvard-contacts">${contactItems.join('<span style="opacity:0.4">|</span>')}</div>
+          </header>
+          <div class="cv-harvard-body">
+            ${summarySec}
+            ${expSec}
+            ${projSec}
+            ${skillsSec}
+            <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:16px">
+              ${eduSec}
+              ${langSec}
+            </div>
+            ${certsSec}
+          </div>
+        </div>`;
+    }
+
+    if (tpl === "modern_split") {
+      return `
+        <div class="cv-paper tpl-modern_split" dir="${dir}">
+          <aside class="cv-split-aside">
+            <div>
+              <h2>${esc(cv.full_name)}</h2>
+              <div class="cv-role">${esc(cv.headline)}</div>
+            </div>
+            <section class="cv-sec">
+              <h4 class="cv-sec-title">${esc(L.contact)}</h4>
+              <div style="display:grid;gap:7px;font-size:0.75rem">${contactItems.join("")}</div>
+            </section>
+            ${skillsSec}
+            ${eduSec}
+            ${langSec}
+            ${certsSec}
+          </aside>
+          <div class="cv-split-main">
+            ${summarySec}
+            ${expSec}
+            ${projSec}
+          </div>
+        </div>`;
+    }
+
+    // الافتراضي: Executive Navy
     return `
-      <div class="cv-paper">
-        <div class="cv-paper-head">
+      <div class="cv-paper tpl-executive" dir="${dir}">
+        <header class="cv-exec-banner">
           <h2>${esc(cv.full_name)}</h2>
           <div class="cv-role">${esc(cv.headline)}</div>
-          <div class="cv-contacts">
-            ${cv.city ? `<span>${esc(cv.city)}</span>` : ""}
-            ${cv.phone ? `<span dir="ltr">${esc(cv.phone)}</span>` : ""}
-            ${cv.email ? `<span dir="ltr">${esc(cv.email)}</span>` : ""}
-            ${cv.linkedin_url ? `<span dir="ltr">${esc(cv.linkedin_url)}</span>` : ""}
-            ${cv.github_url ? `<span dir="ltr">${esc(cv.github_url)}</span>` : ""}
+          <div class="cv-exec-contacts">${contactItems.join("")}</div>
+        </header>
+        <div class="cv-exec-body">
+          <div class="cv-exec-main">
+            ${summarySec}
+            ${expSec}
+            ${projSec}
           </div>
+          <aside class="cv-exec-side">
+            ${skillsSec}
+            ${eduSec}
+            ${langSec}
+            ${certsSec}
+          </aside>
         </div>
-
-        <div class="cv-sec">
-          <h4>الملخص المهني</h4>
-          <p style="margin:0;font-size:0.87rem">${esc(cv.summary)}</p>
-        </div>
-
-        <div class="cv-sec">
-          <h4>المهارات الأساسية والتقنية</h4>
-          <div class="cv-skills-wrap">
-            ${(cv.skills || []).map((s) => `<span class="cv-skill-tag">${esc(s)}</span>`).join("")}
-          </div>
-        </div>
-
-        <div class="cv-sec">
-          <h4>التعليم والمؤهل الدراسي</h4>
-          <div style="font-size:0.87rem;font-weight:700">${esc(cv.education)}</div>
-        </div>
-
-        <div class="cv-sec">
-          <h4>المشاريع والتطبيقات العملية</h4>
-          <ul>${(cv.projects || []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
-        </div>
-
-        ${(cv.experience || []).length ? `
-          <div class="cv-sec">
-            <h4>الخبرات والتدريب</h4>
-            <ul>${cv.experience.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
-          </div>` : ""}
-
-        ${certs.length ? `
-          <div class="cv-sec">
-            <h4>شهادات الاجتياز الموثّقة (RULE BRIDGE QR Verified)</h4>
-            <ul>
-              ${certs.map((c) => `<li><b>${esc(c.title)}</b> — النتيجة ${c.percentage}% · رمز التحقق: <span dir="ltr" style="font-family:monospace">${esc(c.cert_code)}</span></li>`).join("")}
-            </ul>
-          </div>` : ""}
       </div>`;
   }
 
@@ -5507,37 +5786,23 @@
       });
     }
 
-    // منشئ الـ CV
+    // استوديو الـ CV التنفيذي
     const cvForm = $("#cv-builder-form");
     if (cvForm) {
       $("#cv-career").addEventListener("change", (e) => {
-        location.hash = "#/cv?career=" + encodeURIComponent(e.target.value);
+        const curLang = (state.activeCv && state.activeCv.language) || "en";
+        const curTpl = (state.activeCv && state.activeCv.template) || "executive";
+        location.hash = `#/cv?career=${encodeURIComponent(e.target.value)}&lang=${encodeURIComponent(curLang)}&tpl=${encodeURIComponent(curTpl)}`;
       });
       cvForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const skills = ($("#cv-skills").value || "").split(/[،,]/).map((s) => s.trim()).filter(Boolean);
-        const projects = ($("#cv-projects").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
         try {
           const gen = await api("/api/cv/generate", {
             method: "POST",
-            body: {
-              profile_id: state.profile ? state.profile.id : null,
-              career_id: $("#cv-career").value,
-              full_name: $("#cv-name").value,
-              email: $("#cv-email").value,
-              phone: $("#cv-phone").value,
-              city: $("#cv-city").value,
-              education: $("#cv-edu").value,
-              summary: $("#cv-summary").value,
-              skills: skills,
-              projects: projects,
-              linkedin_url: $("#cv-linkedin").value,
-              github_url: $("#cv-github").value,
-            },
+            body: collectCvPayload(false),
           });
           state.activeCv = gen;
-          $("#cv-preview-root").innerHTML = renderCvPaperHtml(gen);
-          $("#cv-ats-badge").textContent = "جاهزية ATS: " + gen.ats_score + "%";
+          syncCvFormFromGenerated(gen);
           toast("تم تحديث السيرة الذاتية وحساب توافق ATS بنجاح!", "ok");
         } catch (err) {
           toast(err.message, "err");
@@ -5948,13 +6213,63 @@
       return;
     }
 
+    if (action === "cv-set-lang") {
+      const nextLang = target.dataset.lang === "ar" ? "ar" : "en";
+      const curCareer = ($("#cv-career") && $("#cv-career").value) || (state.activeCv && state.activeCv.target_career_id) || "frontend";
+      const curTpl = (state.activeCv && state.activeCv.template) || "executive";
+      location.hash = `#/cv?career=${encodeURIComponent(curCareer)}&lang=${encodeURIComponent(nextLang)}&tpl=${encodeURIComponent(curTpl)}`;
+      return;
+    }
+
+    if (action === "cv-set-tpl") {
+      const nextTpl = target.dataset.tpl || "executive";
+      if (state.activeCv) {
+        state.activeCv.template = nextTpl;
+        $$('[data-action="cv-set-tpl"]').forEach((b) => b.classList.toggle("active", b.dataset.tpl === nextTpl));
+        const prev = $("#cv-preview-root");
+        if (prev) prev.innerHTML = renderCvPaperHtml(state.activeCv);
+        toast("تم تبديل قالب السيرة الذاتية فورًا!", "ok");
+      }
+      return;
+    }
+
+    if (action === "cv-ai-enhance") {
+      const btn = $("#btn-cv-ai-enhance");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `${svgIcon("sparkles", 16)} جارٍ الصياغة الاحترافية عبر Gemini AI…`;
+      }
+      try {
+        const gen = await api("/api/cv/generate", {
+          method: "POST",
+          body: collectCvPayload(true),
+        });
+        state.activeCv = gen;
+        syncCvFormFromGenerated(gen);
+        toast(
+          gen.ai_enhanced
+            ? "تمت إعادة صياغة السيرة الذاتية باحترافية ATS عبر Gemini AI!"
+            : "تم تحديث السيرة الذاتية بأفضل صياغة تنفيذية جاهزة للطباعة!",
+          "ok"
+        );
+      } catch (err) {
+        toast(err.message, "err");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `${svgIcon("sparkles", 16)} صياغة وتحسين احترافي بالذكاء الاصطناعي (Gemini AI)`;
+        }
+      }
+      return;
+    }
+
     if (action === "cv-add-kw") {
       const kw = target.dataset.kw || "";
       const inp = $("#cv-skills");
       if (inp && kw) {
         const cur = inp.value.trim();
         if (!cur.toLowerCase().includes(kw.toLowerCase())) {
-          inp.value = cur ? cur + "، " + kw : kw;
+          inp.value = cur ? cur + ", " + kw : kw;
           toast("تمت إضافة «" + kw + "» — اضغط تحديث المعاينة!", "ok");
         }
       }

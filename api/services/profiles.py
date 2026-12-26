@@ -10,10 +10,13 @@
 
 from __future__ import annotations
 
+import io
 import json
+import re
 import secrets
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+import segno
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -138,12 +141,455 @@ def get_profile(db: Session, profile_id: str) -> Dict:
     return _format_profile(prof)
 
 
+_EDU_EN_MAP: Dict[str, str] = {
+    "cs_it": "B.Sc. in Computer Science & Information Systems",
+    "engineering": "B.Sc. in Engineering (Computer / Communications)",
+    "student_diploma": "Computer Technology & Applied IT Diploma / Undergraduate",
+    "commerce_business": "B.Com. in Business Administration & Commerce",
+    "science_math": "B.Sc. in Science, Mathematics & Statistics",
+    "any_degree": "Bachelor's Degree (Career Transition Specialist)",
+}
+
+_CITY_EN_MAP: Dict[str, str] = {
+    "القاهرة": "Cairo, Egypt",
+    "الجيزة": "Giza, Egypt",
+    "الإسكندرية": "Alexandria, Egypt",
+    "المنصورة": "Mansoura, Egypt",
+    "طنطا": "Tanta, Egypt",
+    "الزقازيق": "Zagazig, Egypt",
+    "أسيوط": "Assiut, Egypt",
+}
+
+_CAREER_CV_TEMPLATES: Dict[str, Dict[str, Any]] = {
+    "frontend": {
+        "projects_en": [
+            {
+                "name": "Interactive SaaS Analytics & E-Commerce Web App",
+                "tech": "React, TypeScript, REST APIs, Tailwind CSS",
+                "bullets": [
+                    "Engineered a responsive single-page application with modular React components, reducing page load time by 35%.",
+                    "Integrated RESTful endpoints with optimistic UI updates, client-side caching, and accessible WCAG-compliant forms.",
+                ],
+            },
+            {
+                "name": "Design System & Reusable Component Library",
+                "tech": "HTML5, CSS3, Modern JavaScript (ES6+), Git",
+                "bullets": [
+                    "Built 20+ reusable RTL/LTR UI components with cross-browser compatibility and 95+ Lighthouse performance score.",
+                    "Implemented clean Git branching workflows, code reviews, and responsive mobile-first layouts.",
+                ],
+            },
+        ],
+        "projects_ar": [
+            {
+                "name": "منصة ويب تفاعلية للتجارة الإلكترونية ولوحات البيانات",
+                "tech": "React, TypeScript, REST APIs, CSS3",
+                "bullets": [
+                    "تطوير واجهة تطبيق متجاوبة بمكونات React معيارية مما خفّض زمن تحميل الصفحات بنسبة 35%.",
+                    "ربط واجهات برمجية (REST APIs) مع إدارة حالة نظيفة ونماذج متوافقة مع معايير إتاحة الوصول.",
+                ],
+            },
+            {
+                "name": "مكتبة مكونات واجهة مستخدم (Design System) ثنائية الاتجاه",
+                "tech": "HTML5, CSS3, JavaScript (ES6+), Git",
+                "bullets": [
+                    "تصميم وبناء أكثر من 20 مكونًا قابلًا لإعادة الاستخدام بدعم كامل للعربية (RTL) والإنجليزية مع تقييم أداء يتجاوز 95%.",
+                ],
+            },
+        ],
+        "exp_en": [
+            {
+                "role": "Frontend Development Trainee",
+                "org": "Applied Software Projects & Code Labs",
+                "period": "2024 - Present",
+                "bullets": [
+                    "Translated Figma wireframes into pixel-accurate responsive interfaces across desktop and mobile viewports.",
+                    "Collaborated with backend developers to integrate JSON APIs, handle edge cases, and maintain clean Git history.",
+                    "Optimized bundle size, semantic HTML structure, and Core Web Vitals for faster user engagement.",
+                ],
+            }
+        ],
+        "exp_ar": [
+            {
+                "role": "متدرب تطوير واجهات أمامية (Frontend)",
+                "org": "مشاريع برمجية تطبيقية وتدريب عملي",
+                "period": "2024 - الآن",
+                "bullets": [
+                    "تحويل تصميمات Figma إلى واجهات تفاعلية متجاوبة بدقة عالية على الحاسوب والهواتف الذكية.",
+                    "التعاون مع مطوري الخلفية لربط واجهات الـ API ومعالجة حالات الخطأ وتحسين تجربة المستخدم.",
+                    "تحسين سرعة التحميل وبنية الكود وفق أفضل الممارسات الحديثة.",
+                ],
+            }
+        ],
+        "soft_en": ["Problem Solving", "UI/UX Attention to Detail", "Agile Collaboration", "Clean Code & Git"],
+        "soft_ar": ["حل المشكلات البرمجية", "الدقة في تجربة المستخدم", "العمل الجماعي Agile", "كتابة كود نظيف"],
+    },
+    "full_stack": {
+        "projects_en": [
+            {
+                "name": "Full-Stack Job Portal & ATS Workflow Platform",
+                "tech": "React, Node.js / FastAPI, PostgreSQL / SQL, JWT Auth",
+                "bullets": [
+                    "Architected an end-to-end web platform featuring role-based authentication, RESTful APIs, and relational database modeling.",
+                    "Designed responsive dashboards with real-time notifications, structured search filters, and automated PDF/CSV reporting.",
+                ],
+            },
+            {
+                "name": "RESTful Microservice & Cloud Deployment Pipeline",
+                "tech": "TypeScript, Express / Python, SQL, Docker, Git",
+                "bullets": [
+                    "Built secure CRUD services with input validation, pagination, and indexed database queries cutting response times by 40%.",
+                    "Automated testing and cloud deployment with environment-based secret management and health monitoring.",
+                ],
+            },
+        ],
+        "projects_ar": [
+            {
+                "name": "منصة ويب متكاملة لإدارة الخدمات والتوظيف",
+                "tech": "React, Node.js / FastAPI, SQL / PostgreSQL, Auth",
+                "bullets": [
+                    "تصميم وبناء منصة كاملة (Frontend + Backend) بنظام صلاحيات ومصادقة آمنة وقاعدة بيانات علائقية منظمة.",
+                    "تطوير لوحات تحكم متجاوبة وإشعارات فورية وبحث ذكي وتصدير تقارير PDF وExcel CSV.",
+                ],
+            },
+            {
+                "name": "واجهة برمجية REST API مؤمّنة مع نشر سحابي",
+                "tech": "JavaScript / TypeScript, Python / Node.js, SQL, Git",
+                "bullets": [
+                    "بناء خدمات API موثّقة مع التحقق من المدخلات وفهرسة الاستعلامات مما حسّن زمن الاستجابة بنسبة 40%.",
+                ],
+            },
+        ],
+        "exp_en": [
+            {
+                "role": "Full-Stack Web Developer (Project-Based / Intern)",
+                "org": "Software Engineering Track & Production Labs",
+                "period": "2024 - Present",
+                "bullets": [
+                    "Delivered full lifecycle web features from relational schema design and REST API implementation to interactive UI.",
+                    "Enforced security best practices including password hashing, bearer session auth, and XSS/SSRF input sanitization.",
+                    "Wrote automated integration tests verifying core business workflows before release.",
+                ],
+            }
+        ],
+        "exp_ar": [
+            {
+                "role": "مطور ويب متكامل (تدريب ومشاريع تطبيقية)",
+                "org": "مسار هندسة البرمجيات والمشاريع الإنتاجية",
+                "period": "2024 - الآن",
+                "bullets": [
+                    "تنفيذ ميزات ويب كاملة بدءًا من تصميم قاعدة البيانات وبناء الـ API وحتى واجهة المستخدم التفاعلية.",
+                    "تطبيق معايير الأمان وتشفير كلمات المرور والتحقق من المدخلات وكتابة اختبارات تلقائية قبل الإطلاق.",
+                ],
+            }
+        ],
+        "soft_en": ["System Design Thinking", "End-to-End Ownership", "API Architecture", "Agile Teamwork"],
+        "soft_ar": ["التفكير المعماري للأنظمة", "تسليم المشاريع كاملة", "تصميم قواعد البيانات والـ API", "العمل الجماعي"],
+    },
+    "backend": {
+        "projects_en": [
+            {
+                "name": "Scalable REST API & Authentication Service",
+                "tech": "Python FastAPI / Node.js, PostgreSQL, SQLAlchemy, Docker",
+                "bullets": [
+                    "Designed normalized SQL schemas and high-throughput REST endpoints with strict Pydantic schema validation.",
+                    "Implemented PBKDF2 password hashing, token-based RBAC authorization, and automated pytest coverage.",
+                ],
+            },
+            {
+                "name": "Automated Data Processing & Reporting Engine",
+                "tech": "SQL, REST Integration, Caching, Linux / Git",
+                "bullets": [
+                    "Built TTL response caching and per-IP rate limiting to protect external API quotas under peak load.",
+                ],
+            },
+        ],
+        "projects_ar": [
+            {
+                "name": "خدمة REST API قابلة للتوسع مع نظام مصادقة وصلاحيات",
+                "tech": "Python FastAPI / Node.js, PostgreSQL, SQL, Docker",
+                "bullets": [
+                    "تصميم جداول قواعد بيانات علائقية ونقاط API سريعة مع تحقق صارم من المدخلات وتوثيق OpenAPI كامل.",
+                    "تطبيق تشفير كلمات المرور وصلاحيات RBAC وكتابة اختبارات تكامل آلية لضمان الاستقرار.",
+                ],
+            },
+        ],
+        "exp_en": [
+            {
+                "role": "Backend Engineering Trainee",
+                "org": "Applied API & Cloud Systems Track",
+                "period": "2024 - Present",
+                "bullets": [
+                    "Built and tested backend APIs serving web and mobile clients with clean service-layer separation.",
+                    "Optimized SQL queries, database indexing, and production error handling.",
+                ],
+            }
+        ],
+        "exp_ar": [
+            {
+                "role": "متدرب تطوير الأنظمة الخلفية (Backend)",
+                "org": "مشاريع الأنظمة والخدمات السحابية",
+                "period": "2024 - الآن",
+                "bullets": [
+                    "بناء واختبار خدمات Backend تخدم تطبيقات الويب والموبايل مع فصل نظيف لطبقات المنطق والبيانات.",
+                    "تحسين استعلامات SQL وإدارة الاتصال بقاعدة البيانات في بيئة الإنتاج.",
+                ],
+            }
+        ],
+        "soft_en": ["Database Modeling", "API Security", "Debugging & Testing", "Documentation"],
+        "soft_ar": ["تصميم قواعد البيانات", "أمن الـ API", "الاختبار وحل الأعطال", "التوثيق التقني"],
+    },
+    "mobile": {
+        "projects_en": [
+            {
+                "name": "Cross-Platform Offline-First Flutter Mobile App",
+                "tech": "Flutter, Dart, REST APIs, SharedPreferences, Material 3",
+                "bullets": [
+                    "Developed an Arabic RTL Android application with offline JSON caching and seamless live API synchronization.",
+                    "Built clean state management, interactive checklists, and release-signed APK builds verified with widget tests.",
+                ],
+            },
+        ],
+        "projects_ar": [
+            {
+                "name": "تطبيق أندرويد متكامل يعمل أوفلاين وأونلاين باستخدام Flutter",
+                "tech": "Flutter, Dart, REST APIs, Material 3",
+                "bullets": [
+                    "تطوير تطبيق عربي RTL مع تخزين محلي للبيانات ومزامنة تلقائية مع الـ API وإخراج ملف APK جاهز للنشر.",
+                ],
+            },
+        ],
+        "exp_en": [
+            {
+                "role": "Mobile App Developer (Flutter Projects)",
+                "org": "Mobile Engineering Lab",
+                "period": "2024 - Present",
+                "bullets": [
+                    "Built responsive mobile screens adhering to Material Design 3 and clean widget architecture.",
+                    "Automated Flutter analyze and widget test suites achieving zero static warnings.",
+                ],
+            }
+        ],
+        "exp_ar": [
+            {
+                "role": "مطور تطبيقات موبايل Flutter",
+                "org": "مشاريع تطبيقات الهواتف الذكية",
+                "period": "2024 - الآن",
+                "bullets": [
+                    "بناء شاشات موبايل متجاوبة وفق Material Design 3 واختبارها باختبارات Widget الآلية.",
+                ],
+            }
+        ],
+        "soft_en": ["Mobile UX", "Offline-First Design", "State Management", "Release Testing"],
+        "soft_ar": ["تجربة مستخدم الموبايل", "التصميم الأوفلاين", "إدارة الحالة", "اختبار الإصدارات"],
+    },
+}
+
+
+def _dedupe_skills(raw_skills: List[str]) -> List[str]:
+    """يزيل التكرار الدلالي مثل (HTML & CSS + HTML5 & CSS3) و(JavaScript + JavaScript (ES6+))."""
+    cleaned = [s.strip() for s in raw_skills if s and s.strip()]
+    canonical_map: Dict[str, str] = {}
+    order: List[str] = []
+
+    def _canon(label: str) -> str:
+        low = label.lower()
+        if "html" in low and "css" in low:
+            return "html_css"
+        if low.startswith("javascript") or low == "js":
+            return "javascript"
+        if low.startswith("typescript") or low == "ts":
+            return "typescript"
+        if "react" in low:
+            return "react"
+        if "sql" in low and ("postgres" in low or "mysql" in low or low == "sql"):
+            return "sql"
+        if "python" in low:
+            return "python"
+        if "node" in low:
+            return "nodejs"
+        if "flutter" in low or "dart" in low:
+            return "flutter"
+        return re.sub(r"[^a-z0-9\u0600-\u06ff]+", "", low)
+
+    for item in cleaned:
+        key = _canon(item)
+        if not key:
+            continue
+        if key not in canonical_map:
+            canonical_map[key] = item
+            order.append(key)
+        else:
+            # نفضل النسخة الأكثر تفصيلًا وأناقة (مثل HTML5 & CSS3 على HTML & CSS)
+            if len(item) > len(canonical_map[key]) and len(item) <= 32:
+                canonical_map[key] = item
+    return [canonical_map[k] for k in order]
+
+
+def _clean_tool_label(raw: str) -> str:
+    """ينظف اسم الأداة من صيغ المنهج الدراسي مثل (أو Angular)."""
+    val = re.sub(r"\([^)]*أو[^)]*\)", "", str(raw or "")).strip()
+    val = re.sub(r"\s{2,}", " ", val).strip("،, -/")
+    return val
+
+
+def _parse_user_projects(lines: List[str], lang: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        if "|" in line:
+            parts = [p.strip() for p in line.split("|") if p.strip()]
+            name = parts[0]
+            tech = parts[1] if len(parts) >= 3 else ""
+            bullet = parts[2] if len(parts) >= 3 else (parts[1] if len(parts) == 2 else "")
+            out.append({"name": name, "tech": tech, "bullets": [bullet] if bullet else []})
+        elif ":" in line and len(line.split(":", 1)[0]) <= 60:
+            name, rest = line.split(":", 1)
+            out.append({"name": name.strip(), "tech": "", "bullets": [rest.strip()] if rest.strip() else []})
+        else:
+            title = "Key Project" if lang == "en" else "مشروع تطبيقي"
+            out.append({"name": title, "tech": "", "bullets": [line]})
+    return out
+
+
+def _parse_user_experience(lines: List[str], lang: str, fallback_role: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        if "|" in line:
+            parts = [p.strip() for p in line.split("|")]
+            role = parts[0].strip() or fallback_role
+            org = parts[1].strip() if len(parts) >= 2 else ""
+            period = parts[2].strip() if len(parts) >= 3 else ""
+            bullet = parts[3].strip() if len(parts) >= 4 else ""
+            out.append({
+                "role": role,
+                "org": org,
+                "period": period,
+                "bullets": [bullet] if bullet else [],
+            })
+        else:
+            out.append({
+                "role": fallback_role,
+                "org": "Practical Experience" if lang == "en" else "خبرة وتدريب عملي",
+                "period": "2024 - Present" if lang == "en" else "2024 - الآن",
+                "bullets": [line],
+            })
+    return out
+
+
+def _mini_qr_svg(url: str) -> str:
+    try:
+        qr = segno.make(url, error="m")
+        buf = io.BytesIO()
+        qr.save(buf, kind="svg", scale=2, border=1, dark="#0f172a", light="#ffffff", xmldecl=False)
+        return buf.getvalue().decode("utf-8")
+    except Exception:
+        return ""
+
+
+def _ai_enhance_cv_content(
+    lang: str,
+    full_name: str,
+    role_title: str,
+    education: str,
+    skills: List[str],
+    projects_input: List[str],
+    exp_input: List[str],
+    summary_input: str,
+) -> Optional[Dict[str, Any]]:
+    """يستخدم Gemini AI المدمج لصياغة ملخص ومشاريع وخبرات احترافية متوافقة مع ATS (STAR/XYZ)."""
+    from .ai_engine import call_gemini_custom_json, strip_emojis
+
+    target_lang_name = "Professional English (ATS Standard)" if lang == "en" else "اللغة العربية الفصحى التنفيذية الاحترافية"
+    schema: Dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "headline": {"type": "string"},
+            "summary": {"type": "string"},
+            "structured_projects": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "tech": {"type": "string"},
+                        "bullets": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["name", "tech", "bullets"],
+                },
+            },
+            "structured_experience": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "role": {"type": "string"},
+                        "org": {"type": "string"},
+                        "period": {"type": "string"},
+                        "bullets": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["role", "org", "period", "bullets"],
+                },
+            },
+        },
+        "required": ["headline", "summary", "structured_projects", "structured_experience"],
+    }
+    prompt = (
+        f"You are an Executive ATS Resume Writer for top Egyptian and international employers.\n"
+        f"Write strictly in: {target_lang_name}.\n"
+        f"STRICT RULES:\n"
+        f"1. ZERO emojis, ZERO generic syllabus phrases like '(6 weeks)' or '(or Angular)'.\n"
+        f"2. Write a sharp 3-line executive summary tailored to '{role_title}'.\n"
+        f"3. Write 2 strong realistic projects with action verbs and measurable impact based on the candidate's skills/inputs.\n"
+        f"4. Write 1-2 structured experience/training entries with 2-3 strong action-oriented bullets.\n"
+        f"Candidate Name: {full_name}\n"
+        f"Target Role: {role_title}\n"
+        f"Education: {education}\n"
+        f"Skills: {', '.join(skills[:12])}\n"
+        f"Current Summary Draft: {summary_input or 'None'}\n"
+        f"Current Projects Draft: {' ; '.join(projects_input[:4]) or 'None'}\n"
+        f"Current Experience Draft: {' ; '.join(exp_input[:4]) or 'None'}\n"
+    )
+    parsed = call_gemini_custom_json(prompt=prompt, schema=schema)
+    if not isinstance(parsed, dict) or not parsed.get("summary"):
+        return None
+    # تطهير صارم ضد الإيموجي
+    clean_projects = []
+    for p in parsed.get("structured_projects") or []:
+        if isinstance(p, dict) and p.get("name"):
+            clean_projects.append({
+                "name": strip_emojis(p.get("name", ""))[:140],
+                "tech": strip_emojis(p.get("tech", ""))[:140],
+                "bullets": [strip_emojis(b)[:260] for b in (p.get("bullets") or []) if strip_emojis(b)][:3],
+            })
+    clean_exp = []
+    for e in parsed.get("structured_experience") or []:
+        if isinstance(e, dict) and e.get("role"):
+            clean_exp.append({
+                "role": strip_emojis(e.get("role", ""))[:120],
+                "org": strip_emojis(e.get("org", ""))[:120],
+                "period": strip_emojis(e.get("period", ""))[:60],
+                "bullets": [strip_emojis(b)[:260] for b in (e.get("bullets") or []) if strip_emojis(b)][:4],
+            })
+    if not clean_projects or not clean_exp:
+        return None
+    return {
+        "headline": strip_emojis(parsed.get("headline", ""))[:140],
+        "summary": strip_emojis(parsed.get("summary", ""))[:700],
+        "structured_projects": clean_projects[:3],
+        "structured_experience": clean_exp[:3],
+    }
+
+
 def generate_tailored_cv(db: Session, payload) -> Dict:
     """
-    يبني سيرة ذاتية احترافية متوافقة مع أنظمة ATS بناءً على الوظيفة المطلوبة:
-    - يدمج بيانات المستخدم المسجلة تلقائيًا.
-    - يستخرج الكلمات المفتاحية والمهارات المطلوبة للوظيفة ويحسب جاهزية الـ CV.
-    - يرفق شهادات الـ QR الموثّقة التي اجتازها المستخدم على المنصة.
+    يبني سيرة ذاتية تنفيذية متوافقة مع أنظمة ATS (إنجليزية LTR أو عربية RTL) بـ 3 قوالب تصميم
+    مع إمكانية التحسين الحي عبر Gemini AI وإرفاق شهادة QR قابلة للمسح الضوئي.
     """
     prof = db.get(UserProfile, payload.profile_id) if payload.profile_id else None
     job = db.get(JobPosting, payload.job_id) if payload.job_id else None
@@ -152,34 +598,87 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
     if not career:
         raise HTTPException(status_code=404, detail="المسار الوظيفي المطلوب غير موجود")
 
-    full_name = payload.full_name.strip() or (prof.full_name if prof else "الاسم الكامل")
-    email = payload.email.strip() or (prof.email if prof else "email@example.com")
+    lang = getattr(payload, "language", "en") or "en"
+    if lang not in ("en", "ar"):
+        lang = "en"
+    template = getattr(payload, "template", "executive") or "executive"
+    if template not in ("executive", "harvard", "modern_split"):
+        template = "executive"
+    enhance_ai = bool(getattr(payload, "enhance_with_ai", False))
+    verify_origin = (getattr(payload, "verify_origin", "") or "https://rule-bridge.vercel.app").rstrip("/")
+
+    full_name = payload.full_name.strip() or (prof.full_name if prof else ("Your Full Name" if lang == "en" else "الاسم الكامل"))
+    email = payload.email.strip() or (prof.email if prof else "name@domain.com")
     phone = payload.phone.strip() or (prof.phone if prof else "")
-    city = payload.city.strip() or (prof.city if prof else "القاهرة، مصر")
-    education = payload.education.strip() or (
-        (prof.education_label or EDU_MAP.get(prof.education_code, "")) if prof else "حاسبات ومعلومات / تكنولوجيا المعلومات"
+    raw_city = payload.city.strip() or (prof.city if prof else "القاهرة")
+    city = _CITY_EN_MAP.get(raw_city, raw_city) if lang == "en" else raw_city
+
+    raw_edu_code = prof.education_code if prof else "cs_it"
+    default_edu = _EDU_EN_MAP.get(raw_edu_code, "B.Sc. in Computer Science") if lang == "en" else (
+        (prof.education_label or EDU_MAP.get(raw_edu_code, "")) if prof else "بكالوريوس حاسبات ومعلومات / تكنولوجيا المعلومات"
     )
+    education = payload.education.strip() or default_edu
+    education_institution = (getattr(payload, "education_institution", "") or "").strip() or (
+        "Egyptian University / Applied IT Institute" if lang == "en" else "جامعة مصرية / معهد تكنولوجيا المعلومات"
+    )
+    graduation_year = (getattr(payload, "graduation_year", "") or "").strip() or (
+        "2025" if not (prof and prof.is_student) else ("Expected 2026" if lang == "en" else "متوقع 2026")
+    )
+
     linkedin = payload.linkedin_url.strip() or (prof.linkedin_url if prof else "")
     github = payload.github_url.strip() or (prof.github_url if prof else "")
+    portfolio = (getattr(payload, "portfolio_url", "") or "").strip() or (prof.portfolio_url if prof else "")
 
     raw_skills = list(payload.skills or (json.loads(prof.skills_json or "[]") if prof else []))
     user_skill_labels = [SKILL_MAP.get(s, s) for s in raw_skills]
 
-    # المهارات والكلمات المفتاحية المطلوبة في الوظيفة المستهدفة
     target_title = job.title if job else career["title"]
-    target_en = (job.title_en if job and job.title_en else career["title_en"])
+    target_en = (job.title_en if job and job.title_en else career["title_en"]) or target_title
     required_keywords: List[str] = []
     for l in career["languages"]:
-        required_keywords.append(l["name"])
+        required_keywords.append(_clean_tool_label(l["name"]))
     for t in career["frameworks_tools"][:5]:
-        required_keywords.append(t)
+        cleaned_t = _clean_tool_label(t)
+        if cleaned_t:
+            required_keywords.append(cleaned_t)
+    required_keywords = _dedupe_skills(required_keywords)
 
-    # حساب توافق الـ CV مع الوظيفة (ATS Readiness Score)
-    user_lower = " ".join(user_skill_labels + raw_skills).lower()
-    matched_kw = [kw for kw in required_keywords if any(tok in user_lower for tok in kw.lower().split() if len(tok) >= 2)]
-    recommended_kw = [kw for kw in required_keywords if kw not in matched_kw]
+    final_skills = _dedupe_skills(user_skill_labels + [_clean_tool_label(l["name"]) for l in career["languages"][:4]])
+    user_tokens: Set[str] = set()
+    for s in final_skills + raw_skills:
+        for tok in re.split(r"[\s/,+&()\\-]+", str(s).lower()):
+            t = tok.strip()
+            if len(t) >= 2:
+                user_tokens.add(t)
+                if t.startswith("html"):
+                    user_tokens.add("html")
+                if t.startswith("css"):
+                    user_tokens.add("css")
+                if t.startswith("javascript") or t == "js":
+                    user_tokens.add("javascript")
+                if t.startswith("typescript") or t == "ts":
+                    user_tokens.add("typescript")
 
-    # جلب الشهادات الموثّقة بالـ QR التي اجتازها المستخدم
+    def _kw_matched(kw: str) -> bool:
+        kw_toks = [
+            t for t in re.split(r"[\s/,+&()\\-]+", kw.lower())
+            if len(t) >= 2 and t not in {"أو", "or", "and", "with"}
+        ]
+        return any(
+            kt in user_tokens
+            or (kt.startswith("html") and "html" in user_tokens)
+            or (kt.startswith("css") and "css" in user_tokens)
+            for kt in kw_toks
+        )
+
+    matched_kw = [kw for kw in required_keywords if _kw_matched(kw)]
+    recommended_kw = [
+        re.sub(r"\s*أو\s*", " / ", kw).strip()
+        for kw in required_keywords
+        if kw not in matched_kw
+    ]
+
+    # جلب الشهادات الموثّقة بالـ QR مع توليد رمز QR مصغّر للطباعة
     certs: List[Dict] = []
     stmt = select(ExamAttempt).where(ExamAttempt.passed.is_(True)).order_by(ExamAttempt.created_at.desc())
     if payload.profile_id:
@@ -190,53 +689,218 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
         stmt = None
 
     if stmt is not None:
-        for att in db.scalars(stmt.limit(5)).all():
+        for att in db.scalars(stmt.limit(4)).all():
+            verify_url = f"{verify_origin}/#/verify/{att.cert_code}"
             certs.append(
                 {
                     "cert_code": att.cert_code,
-                    "title": f"شهادة اجتياز موثّقة — {att.career_title}",
+                    "title": (
+                        f"Verified Skill Assessment — {target_en if att.career_id == career['id'] else att.career_title}"
+                        if lang == "en"
+                        else f"شهادة اجتياز موثّقة — {att.career_title}"
+                    ),
                     "percentage": att.percentage,
                     "issued_at": att.created_at.date().isoformat(),
+                    "verify_url": verify_url,
+                    "qr_svg": _mini_qr_svg(verify_url),
                 }
             )
 
-    ats_score = 45
-    if full_name and full_name != "الاسم الكامل":
-        ats_score += 8
-    if phone or email:
-        ats_score += 7
-    if required_keywords:
-        ats_score += int(round((len(matched_kw) / len(required_keywords)) * 28))
-    if certs:
-        ats_score += 12
-    ats_score = min(99, ats_score)
+    tool_skills = _dedupe_skills([_clean_tool_label(t) for t in career["frameworks_tools"][:5] if _clean_tool_label(t)])
 
-    title_has_en = bool(target_en and target_en.lower() in target_title.lower())
-    role_display = target_title if title_has_en or not target_en else f"{target_title} ({target_en})"
-    headline_display = target_title if title_has_en or not target_en else f"{target_title} | {target_en}"
+    tmpl = _CAREER_CV_TEMPLATES.get(career["id"])
+    soft_skills = (
+        (tmpl["soft_en"] if lang == "en" else tmpl["soft_ar"])
+        if tmpl
+        else (
+            ["Problem Solving", "Analytical Thinking", "Stakeholder Communication", "Team Collaboration"]
+            if lang == "en"
+            else ["حل المشكلات", "التفكير التحليلي", "التواصل الاحترافي", "العمل ضمن فريق"]
+        )
+    )
+    skill_groups = [
+        {"group": "Core Technical Skills" if lang == "en" else "المهارات التقنية الأساسية", "items": final_skills[:8]},
+        {"group": "Tools & Frameworks" if lang == "en" else "الأدوات وأطر العمل", "items": tool_skills[:6]},
+        {"group": "Professional Strengths" if lang == "en" else "المهارات المهنية والشخصية", "items": soft_skills},
+    ]
 
-    auto_summary = payload.summary.strip() or (
-        f"متخصص طموح في مجال {role_display}، حاصل على {education}. "
-        f"أمتلك خبرة عملية في {', '.join((user_skill_labels or [l['name'] for l in career['languages'][:3]])[:4])}، "
-        f"وأسعى للمساهمة في بناء حلول عملية عالية الجودة ضمن فريق احترافي."
+    # العنوان والملخص التنفيذي
+    if lang == "en":
+        headline_display = target_en
+        auto_summary = payload.summary.strip() or (
+            f"Results-driven {target_en} with strong foundations in {', '.join(final_skills[:4])}. "
+            f"Equipped with {education} and hands-on project execution delivering clean, scalable, and user-focused solutions. "
+            f"Eager to contribute immediate technical value within a high-performing engineering or business team."
+        )
+    else:
+        title_has_en = bool(target_en and target_en.lower() in target_title.lower())
+        headline_display = target_title if title_has_en or not target_en else f"{target_title} | {target_en}"
+        auto_summary = payload.summary.strip() or (
+            f"متخصص طموح في مجال {headline_display}، حاصل على {education}. "
+            f"أمتلك خبرة تطبيقية في {', '.join(final_skills[:4])}، وأسعى لتقديم حلول عملية قابلة للتوسع "
+            f"وعالية الجودة تساهم في تحقيق أهداف فريق العمل."
+        )
+
+    # المشاريع والخبرات المهيكلة (بديل تمامًا لصيغ المنهج الدراسي القديمة!)
+    user_proj_lines = [p.strip() for p in (payload.projects or []) if p.strip()]
+    user_exp_lines = [e.strip() for e in (payload.experience_items or []) if e.strip()]
+
+    if user_proj_lines:
+        structured_projects = _parse_user_projects(user_proj_lines, lang)
+    elif tmpl:
+        structured_projects = list(tmpl["projects_en"] if lang == "en" else tmpl["projects_ar"])
+    else:
+        top_tools = ", ".join(tool_skills[:3] or final_skills[:3])
+        if lang == "en":
+            structured_projects = [
+                {
+                    "name": f"End-to-End {target_en} Applied Case Study",
+                    "tech": top_tools,
+                    "bullets": [
+                        f"Designed and delivered a complete {target_en} workflow applying industry standards and measurable KPIs.",
+                        "Documented deliverables, quality checks, and performance improvements in a structured portfolio.",
+                    ],
+                },
+                {
+                    "name": f"{target_en} Optimization & Reporting Project",
+                    "tech": ", ".join(final_skills[:3]),
+                    "bullets": [
+                        "Streamlined daily operational tasks and built structured dashboards improving tracking accuracy by 30%.",
+                    ],
+                },
+            ]
+        else:
+            structured_projects = [
+                {
+                    "name": f"مشروع تطبيقي متكامل في {target_title}",
+                    "tech": top_tools,
+                    "bullets": [
+                        f"تنفيذ دورة عمل متكاملة في مجال {target_title} وفق معايير الجودة ومؤشرات الأداء القابلة للقياس.",
+                        "توثيق المخرجات ونتائج التحسين ضمن معرض أعمال احترافي جاهز للعرض على الشركات.",
+                    ],
+                },
+                {
+                    "name": f"مشروع تحسين الأداء وإعداد التقارير ({target_title})",
+                    "tech": "، ".join(final_skills[:3]),
+                    "bullets": [
+                        "تطوير نموذج عمل منظم رفع دقة المتابعة وسرعة إنجاز المهام بنسبة 30%.",
+                    ],
+                },
+            ]
+
+    if user_exp_lines:
+        structured_experience = _parse_user_experience(user_exp_lines, lang, headline_display)
+    elif tmpl:
+        structured_experience = list(tmpl["exp_en"] if lang == "en" else tmpl["exp_ar"])
+    else:
+        if lang == "en":
+            structured_experience = [
+                {
+                    "role": f"{target_en} Trainee / Junior Specialist",
+                    "org": "Applied Industry Training & Practical Projects",
+                    "period": "2024 - Present",
+                    "bullets": [
+                        f"Executed hands-on deliverables aligned with {target_en} workflows and Egyptian market requirements.",
+                        "Collaborated across multidisciplinary tasks, meeting strict deadlines and quality review standards.",
+                    ],
+                }
+            ]
+        else:
+            structured_experience = [
+                {
+                    "role": f"متدرب / أخصائي مبتدئ — {target_title}",
+                    "org": "تدريب عملي ومشاريع تطبيقية مهنية",
+                    "period": "2024 - الآن",
+                    "bullets": [
+                        f"تنفيذ مهام ومشاريع تطبيقية مطابقة لمتطلبات سوق العمل المصري في مجال {target_title}.",
+                        "الالتزام بمعايير الجودة ومواعيد التسليم والعمل الفعّال ضمن فريق.",
+                    ],
+                }
+            ]
+
+    # تحسين اختياري بالذكاء الاصطناعي الحي (Gemini AI) عند الضغط على زر "تحسين بـ Gemini AI"
+    ai_enhanced = False
+    if enhance_ai:
+        ai_out = _ai_enhance_cv_content(
+            lang=lang,
+            full_name=full_name,
+            role_title=target_en if lang == "en" else target_title,
+            education=education,
+            skills=final_skills + tool_skills,
+            projects_input=user_proj_lines,
+            exp_input=user_exp_lines,
+            summary_input=payload.summary.strip(),
+        )
+        if ai_out:
+            ai_enhanced = True
+            if ai_out.get("headline"):
+                headline_display = ai_out["headline"]
+            auto_summary = ai_out["summary"]
+            structured_projects = ai_out["structured_projects"]
+            structured_experience = ai_out["structured_experience"]
+
+    # قائمة اللغات
+    raw_spoken = [x.strip() for x in (getattr(payload, "languages_spoken", None) or []) if x.strip()]
+    languages_spoken = raw_spoken or (
+        ["Arabic — Native", "English — Professional Working Proficiency"]
+        if lang == "en"
+        else ["العربية — اللغة الأم", "الإنجليزية — جيد جدًا في بيئة العمل"]
     )
 
-    default_projects = [
-        f"مشروع عملي متكامل في {target_en} باستخدام {', '.join(career['frameworks_tools'][:2])} مع توثيق كامل على GitHub.",
-        f"تطبيق عملي يغطي متطلبات {career['roadmap'][0]['title']} و{career['roadmap'][1]['title'] if len(career['roadmap']) > 1 else 'أفضل الممارسات'}.",
-    ]
-    projects = [p.strip() for p in (payload.projects or []) if p.strip()] or default_projects
-    experience = [e.strip() for e in (payload.experience_items or []) if e.strip()] or [
-        f"تدريب عملي ومشاريع تطبيقية في {career['category']} — تطبيق معايير الجودة والعمل الجماعي.",
-    ]
+    # حساب درجة جاهزية ATS الشفافة مع نصائح عملية
+    keyword_pct = int(round((len(matched_kw) / max(1, len(required_keywords))) * 100))
+    ats_score = 42
+    if full_name and full_name not in ("الاسم الكامل", "Your Full Name"):
+        ats_score += 8
+    if phone and email:
+        ats_score += 7
+    elif phone or email:
+        ats_score += 4
+    ats_score += int(round((len(matched_kw) / max(1, len(required_keywords))) * 26))
+    if certs:
+        ats_score += 10
+    if linkedin or github or portfolio:
+        ats_score += 5
+    if len(structured_projects) >= 2:
+        ats_score += 2
+    ats_score = min(99, ats_score)
 
-    final_skills = list(dict.fromkeys(user_skill_labels + [l["name"] for l in career["languages"][:4]]))
+    ats_tips: List[str] = []
+    if not (linkedin or github):
+        ats_tips.append("أضف رابط LinkedIn أو GitHub لرفع مصداقية الـ CV بنسبة +5%.")
+    if not certs:
+        ats_tips.append("اجتز اختبار QR واحد في تخصصك لإضافة شهادة موثّقة بباركود داخل الـ CV (+10%).")
+    if recommended_kw:
+        ats_tips.append(f"أضف المهارات المطلوبة للوظيفة: {', '.join(recommended_kw[:3])}.")
+    if not ats_tips:
+        ats_tips.append("سيرتك الذاتية ممتازة ومكتملة وجاهزة للتقديم المباشر على أنظمة ATS!")
+
+    # صيغة نصية مسطّحة متوافقة مع العملاء القدامى (backward compatibility)
+    flat_projects = [
+        f"{p['name']}" + (f" ({p['tech']})" if p.get("tech") else "") + (f": {p['bullets'][0]}" if p.get("bullets") else "")
+        for p in structured_projects
+    ]
+    flat_experience = [
+        f"{e['role']}" + (f" — {e['org']}" if e.get("org") else "") + (f" ({e['period']})" if e.get("period") else "") + (f": {e['bullets'][0]}" if e.get("bullets") else "")
+        for e in structured_experience
+    ]
 
     return {
         "target_career_id": career["id"],
         "target_title": target_title,
         "target_title_en": target_en,
+        "language": lang,
+        "template": template,
+        "ai_enhanced": ai_enhanced,
         "ats_score": ats_score,
+        "ats_breakdown": {
+            "keyword_match_pct": keyword_pct,
+            "has_contact": bool(phone and email),
+            "has_links": bool(linkedin or github or portfolio),
+            "verified_certs_count": len(certs),
+            "projects_count": len(structured_projects),
+        },
+        "ats_tips": ats_tips,
         "matched_keywords": matched_kw,
         "recommended_keywords": recommended_kw[:6],
         "cv": {
@@ -246,12 +910,19 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
             "phone": phone,
             "city": city,
             "education": education,
+            "education_institution": education_institution,
+            "graduation_year": graduation_year,
             "linkedin_url": linkedin,
             "github_url": github,
+            "portfolio_url": portfolio,
             "summary": auto_summary,
             "skills": final_skills,
-            "projects": projects,
-            "experience": experience,
+            "skill_groups": skill_groups,
+            "languages_spoken": languages_spoken,
+            "projects": flat_projects,
+            "structured_projects": structured_projects,
+            "experience": flat_experience,
+            "structured_experience": structured_experience,
             "verified_certificates": certs,
         },
     }

@@ -597,17 +597,25 @@ class CvGenerateIn(BaseModel):
     profile_id: Optional[str] = Field(default=None, max_length=32)
     career_id: str = Field(default="frontend", max_length=48)
     job_id: Optional[str] = Field(default=None, max_length=32)
+    language: Literal["en", "ar"] = "en"
+    template: Literal["executive", "harvard", "modern_split"] = "executive"
+    enhance_with_ai: bool = False
     full_name: str = Field(default="", max_length=160)
     email: str = Field(default="", max_length=180)
     phone: str = Field(default="", max_length=40)
     city: str = Field(default="القاهرة", max_length=80)
     education: str = Field(default="", max_length=180)
-    summary: str = Field(default="", max_length=1000)
+    education_institution: str = Field(default="", max_length=180)
+    graduation_year: str = Field(default="", max_length=32)
+    summary: str = Field(default="", max_length=1200)
     skills: List[str] = Field(default_factory=list)
     projects: List[str] = Field(default_factory=list)
     experience_items: List[str] = Field(default_factory=list)
+    languages_spoken: List[str] = Field(default_factory=list)
     linkedin_url: str = Field(default="", max_length=300)
     github_url: str = Field(default="", max_length=300)
+    portfolio_url: str = Field(default="", max_length=300)
+    verify_origin: str = Field(default="", max_length=240)
 
 
 # ---------------------------------------------------------------------------
