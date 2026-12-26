@@ -2113,3 +2113,21 @@ def test_v41_production_failover_lock_and_single_port_ui(monkeypatch, tmp_path):
         "postgresql+psycopg://u:p@host/db?sslmode=require"
     )
     assert normalize_database_url("sqlite:///data/rulebridge.db") == "sqlite:///data/rulebridge.db"
+
+    # 5) التحقق من رمز QR متجاوب (viewBox + quiet zone) ورابط التحقق الإنتاجي /verify/{code}
+    ex_submit = client.post(
+        "/api/exams/frontend/submit",
+        json={
+            "candidate_name": "مرشح اختبار QR",
+            "candidate_email": "qr-test@rulebridge.eg",
+            "answers": {"fe_html_1": 0},
+            "verify_origin": "https://rule-bridge.vercel.app",
+        },
+    )
+    assert ex_submit.status_code == 200
+    cert_data = ex_submit.json()
+    assert 'viewBox="0 0 ' in cert_data["qr_svg"]
+    assert cert_data["verify_url"] == f"https://rule-bridge.vercel.app/verify/{cert_data['cert_code']}"
+    redir = client.get(f"/verify/{cert_data['cert_code']}")
+    assert redir.status_code == 200
+    assert f"/#/verify/{cert_data['cert_code']}" in redir.text

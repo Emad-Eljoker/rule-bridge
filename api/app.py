@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import html as _html
 import os
+import re as _re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 try:
@@ -111,6 +114,32 @@ async def _ensure_serverless_bootstrap(request: Request, call_next):
 
 # أولًا: كل مسارات الـ API (/api/*) والتوثيق (/docs, /openapi.json)
 app.include_router(router)
+
+
+# رابط التحقق النظيف لرموز الـ QR (/verify/RB-CERT-...) -> يحوّل فورًا لشاشة الشهادة الموثّقة
+@app.get("/verify/{cert_code}", include_in_schema=False)
+def qr_verify_redirect(cert_code: str):
+    safe_code = _re.sub(r"[^A-Za-z0-9_-]", "", (cert_code or "").strip().upper())[:32]
+    target = f"/#/verify/{safe_code}" if safe_code else "/#/exams"
+    escaped = _html.escape(target, quote=True)
+    code_disp = _html.escape(safe_code or "RULE BRIDGE")
+    return HTMLResponse(
+        content=(
+            "<!DOCTYPE html><html lang='ar' dir='rtl'><head>"
+            "<meta charset='utf-8'/>"
+            f"<title>تحقق رسمي من شهادة RULE BRIDGE — {code_disp}</title>"
+            f"<meta http-equiv='refresh' content='0;url={escaped}'/>"
+            "<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#fff;"
+            "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center}"
+            "a{color:#7dd3fc;font-weight:700}</style></head><body>"
+            f"<div><h2>جارٍ فتح شهادة التحقق الموثّقة ({code_disp})…</h2>"
+            f"<p><a href='{escaped}'>اضغط هنا إذا لم يتم التحويل تلقائيًا</a></p></div>"
+            f"<script>window.location.replace({target!r});</script>"
+            "</body></html>"
+        ),
+        status_code=200,
+    )
+
 
 # ثانيًا: تقديم واجهة RULE BRIDGE Web/PWA مباشرة على نفس البورت لسهولة النشر السحابي (Render / Railway / Cloud Run / VPS)
 if UI_DIR.exists():

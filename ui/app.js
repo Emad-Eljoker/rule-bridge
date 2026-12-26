@@ -1628,7 +1628,7 @@
     if (!fab) return;
     const isLive = Boolean(state.aiStatus && state.aiStatus.is_live_ai);
     fab.innerHTML = `${svgIcon("sparkles", 17)}<span>اسأل الـ AI</span>${isLive ? '<span class="ai-fab-dot" aria-hidden="true"></span>' : ""}`;
-    fab.hidden = viewName === "ai" || viewName === "cv";
+    fab.hidden = viewName === "ai" || viewName === "cv" || viewName === "verify";
   }
 
   async function fetchAiStatus(force) {
@@ -3997,69 +3997,139 @@
     if (!code) { location.hash = "#/exams"; return ""; }
     const cert = await api(`/api/certificates/${encodeURIComponent(code)}?verify_origin=${encodeURIComponent(uiOrigin())}`);
 
-    const skillBars = (cert.skill_breakdown || []).map((s) => `
-      <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2)">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+    const skillPills = (cert.skill_breakdown || []).map((s) => `
+      <div class="cert-skill-row">
+        <div class="cert-skill-top">
           <b>${esc(s.skill_label)}</b>
-          <span class="chip ${s.percent >= 60 ? "ok" : "warn"}">${s.correct}/${s.total} (${s.percent}%) — ${esc(s.status)}</span>
+          <span class="cert-skill-pct ${s.percent >= 60 ? "ok" : "warn"}">${s.percent}% (${s.correct}/${s.total})</span>
         </div>
-        <div class="progress-track">
-          <div class="progress-fill ${s.percent >= 60 ? "ok" : "warn"}" style="width:${s.percent}%"></div>
+        <div class="cert-skill-track">
+          <div class="cert-skill-fill ${s.percent >= 60 ? "ok" : "warn"}" style="width:${s.percent}%"></div>
         </div>
       </div>`).join("");
 
     const reviewRows = (cert.answers_review || []).map((r, i) => `
-      <div style="padding:12px 14px;border-radius:12px;border:1px solid ${r.is_correct ? "#bbf7d0" : "#fecaca"};background:${r.is_correct ? "#f0fdf4" : "#fef2f2"}">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-          ${r.is_correct ? svgIcon("check-circle", 17) : svgIcon("x-circle", 17)}
+      <div class="cert-review-item ${r.is_correct ? "is-ok" : "is-err"}">
+        <div class="cert-review-head">
+          <span class="cert-review-ico">${r.is_correct ? svgIcon("check-circle", 16) : svgIcon("x-circle", 16)}</span>
           <b>س${i + 1}: ${esc(r.question)}</b>
           <span class="chip" style="margin-inline-start:auto">${esc(r.skill_label)}</span>
         </div>
         <div class="small"><b>إجابتك:</b> ${formatOptionHtml(r.selected_answer)}</div>
-        ${!r.is_correct ? `<div class="small" style="color:var(--ok)"><b>الإجابة الصحيحة:</b> ${formatOptionHtml(r.correct_answer)}</div>` : ""}
+        ${!r.is_correct ? `<div class="small" style="color:var(--ok);margin-top:2px"><b>الإجابة الصحيحة:</b> ${formatOptionHtml(r.correct_answer)}</div>` : ""}
         <div class="small muted" style="margin-top:4px">${esc(r.explanation)}</div>
       </div>`).join("");
+
+    const shortVerifyDisplay = String(cert.verify_url || "").replace(/^https?:\/\//i, "");
+    const statusBadgeText = cert.passed ? "شهادة اجتياز معتمدة وموثّقة · VERIFIED" : "تقرير تقييم مهارات (تحتاج إعادة للاجتياز)";
 
     return `
       <div class="page-head no-print">
         <div>
-          <h1>تقرير الاختبار وشهادة التحقق بالـ QR</h1>
-          <p>يمكن لأي مسؤول توظيف مسح رمز الـ QR أو فتح رابط التحقق للتأكد من اجتياز الاختبار على المنصة.</p>
+          <h1>الشهادة الموثّقة وتقرير التقييم بالـ QR</h1>
+          <p>شهادة رسمية جاهزة للطباعة وحفظ PDF بدقة A4، مع رمز QR حقيقي قابل للمسح الفوري بأي هاتف للتحقق من النتيجة.</p>
         </div>
         <div class="page-actions">
-          <button type="button" class="btn" data-action="print-page">${svgIcon("printer", 16)} طباعة / حفظ PDF</button>
+          <button type="button" class="btn ok" data-action="print-cert-only">${svgIcon("award", 16)} تحميل الشهادة فقط (PDF صفحة واحدة)</button>
+          <button type="button" class="btn" data-action="print-page">${svgIcon("printer", 16)} طباعة التقرير الكامل بالأسئلة</button>
           <button type="button" class="btn soft" data-action="copy-text" data-copy="${esc(cert.verify_url)}">${svgIcon("copy", 16)} نسخ رابط التحقق</button>
-          <a class="btn ghost" href="#/cv?career=${encodeURIComponent(cert.career_id)}">${svgIcon("file-text", 16)} أضفها في الـ CV</a>
+          <a class="btn ghost" href="#/cv?career=${encodeURIComponent(cert.career_id)}">${svgIcon("file-text", 16)} إضافتها في الـ CV</a>
         </div>
       </div>
 
-      <section class="cert-sheet">
-        <div class="cert-top">
-          <div style="flex:1 1 320px">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-              <span class="chip ${cert.passed ? "ok" : "warn"}">${svgIcon(cert.passed ? "check-circle" : "clock", 14)} ${esc(cert.status_label)}</span>
-              <span class="chip info">RULE BRIDGE Verified Report</span>
+      <!-- الصفحة الأولى: الشهادة التنفيذية الفاخرة (A4 Luxury Official Certificate) -->
+      <section class="cert-diploma ${cert.passed ? "is-passed" : "is-retry"}">
+        <div class="cert-gold-frame">
+          <span class="cert-corner tl" aria-hidden="true"></span>
+          <span class="cert-corner tr" aria-hidden="true"></span>
+          <span class="cert-corner bl" aria-hidden="true"></span>
+          <span class="cert-corner br" aria-hidden="true"></span>
+
+          <header class="cert-diploma-banner">
+            <div class="cert-brand-crest">
+              <div class="cert-emblem">RB</div>
+              <div>
+                <div class="cert-org-en" dir="ltr">RULE BRIDGE · OFFICIAL VERIFICATION AUTHORITY</div>
+                <div class="cert-org-ar">منصة التوظيف والتأهيل المهني الموثّق — جمهورية مصر العربية</div>
+              </div>
             </div>
-            <h2 style="margin:0 0 6px;font-size:1.55rem;font-weight:900">${esc(cert.candidate_name)}</h2>
-            <div style="font-size:1.05rem;font-weight:800;color:var(--primary)">${esc(cert.job_title)}</div>
-            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:0.88rem">
-              <span><b>النتيجة:</b> ${cert.score} من ${cert.total_questions} (${cert.percentage}%)</span>
-              <span><b>تاريخ الإصدار:</b> ${fmtDate(cert.issued_at)}</span>
-              <span><b>رقم التوثيق:</b> <span dir="ltr" style="font-family:monospace;font-weight:800">${esc(cert.cert_code)}</span></span>
+            <div class="cert-status-pill ${cert.passed ? "ok" : "warn"}">
+              ${svgIcon(cert.passed ? "shield-check" : "alert-triangle", 15)}
+              <span>${esc(statusBadgeText)}</span>
             </div>
+          </header>
+
+          <div class="cert-diploma-body">
+            <div class="cert-eyebrow-en" dir="ltr">CERTIFICATE OF VERIFIED PROFESSIONAL COMPETENCY</div>
+            <div class="cert-eyebrow-ar">تشهد منصة RULE BRIDGE رسميًا بأن</div>
+
+            <h2 class="cert-recipient">${esc(cert.candidate_name)}</h2>
+            <div class="cert-gold-rule" aria-hidden="true"></div>
+
+            <p class="cert-statement">
+              ${cert.passed
+                ? "قد أتمّ بنجاح اختبارات الكفاءة التقنية والعملية واستوفى متطلبات الجاهزية المهنية في مسار:"
+                : "قد أتمّ تقييم الكفاءة التقنية في المسار المهني التالي (يمكن إعادة الاختبار بعد مراجعة الكورسات):"}
+            </p>
+            <div class="cert-track-pill">${esc(cert.job_title)}</div>
+
+            <div class="cert-kpi-strip">
+              <div class="cert-kpi-box">
+                <span class="cert-kpi-lbl">الدرجة النهائية / Score</span>
+                <strong class="cert-kpi-val ${cert.passed ? "ok" : "warn"}" dir="ltr">${cert.percentage}%</strong>
+                <span class="cert-kpi-sub">${cert.score} من ${cert.total_questions} إجابة صحيحة</span>
+              </div>
+              <div class="cert-kpi-box">
+                <span class="cert-kpi-lbl">تاريخ الإصدار / Issued</span>
+                <strong class="cert-kpi-val">${fmtDate(cert.issued_at)}</strong>
+                <span class="cert-kpi-sub">سجل إلكتروني دائم وموثّق</span>
+              </div>
+              <div class="cert-kpi-box">
+                <span class="cert-kpi-lbl">رقم التوثيق / Credential ID</span>
+                <strong class="cert-kpi-val mono" dir="ltr">${esc(cert.cert_code)}</strong>
+                <span class="cert-kpi-sub">قابل للتحقق الفوري عبر QR</span>
+              </div>
+            </div>
+
+            ${skillPills ? `
+              <div class="cert-skills-panel">
+                <div class="cert-skills-head">
+                  ${svgIcon("bar-chart", 15)}
+                  <span>توزيع إتقان المهارات المُختبرة (Skill Mastery Breakdown)</span>
+                </div>
+                <div class="cert-skills-grid">${skillPills}</div>
+              </div>` : ""}
           </div>
 
-          <div class="qr-box">
-            ${cert.qr_svg}
-            <div class="qr-code-txt" dir="ltr">${esc(cert.cert_code)}</div>
-            <div class="small muted" style="font-size:0.72rem">امسح الرمز للتحقق المباشر</div>
-          </div>
+          <footer class="cert-diploma-footer">
+            <div class="cert-sign-block">
+              <div class="cert-seal-badge ${cert.passed ? "ok" : "warn"}">
+                ${svgIcon("shield-check", 26)}
+              </div>
+              <div>
+                <div class="cert-sign-title">إدارة التقييم والتوثيق المهني — RULE BRIDGE</div>
+                <div class="cert-sign-sub">اعتماد تقني ومهني · مدرسة الأورمان حاسبات بالمعادي</div>
+                <div class="cert-sign-sub">إدارة م. خالد سعد · إشراف م. عماد ناجي</div>
+                <div class="cert-verify-url" dir="ltr">${esc(shortVerifyDisplay)}</div>
+              </div>
+            </div>
+
+            <div class="qr-box">
+              <div class="qr-svg-wrap">${cert.qr_svg}</div>
+              <div class="qr-code-txt" dir="ltr">${esc(cert.cert_code)}</div>
+              <div class="qr-caption">امسح الرمز للتحقق المباشر</div>
+            </div>
+          </footer>
         </div>
+      </section>
 
-        <h3 style="margin:20px 0 10px;font-size:1.02rem">${svgIcon("bar-chart", 17)} تقرير إتقان المهارات المطلوبة للوظيفة</h3>
-        <div class="grid cols-2">${skillBars}</div>
-
-        <h3 style="margin:22px 0 10px;font-size:1.02rem">${svgIcon("book-open", 17)} عرض أسئلة الاختبار والمراجعة الكاملة</h3>
+      <!-- الصفحة الثانية: مراجعة أسئلة الاختبار بالتفصيل -->
+      <section class="cert-review-sheet" id="cert-review-sheet">
+        <div class="card-head" style="margin-bottom:14px">
+          <h3>${svgIcon("book-open", 18)} التقرير الفني التفصيلي ومراجعة الأسئلة (${(cert.answers_review || []).length} أسئلة)</h3>
+          <span class="spacer"></span>
+          <span class="chip ${cert.passed ? "ok" : "warn"}">${cert.score}/${cert.total_questions} (${cert.percentage}%)</span>
+        </div>
         <div class="grid" style="gap:10px">${reviewRows}</div>
       </section>`;
   };
@@ -5986,7 +6056,22 @@
       return;
     }
     if (action === "close-modal") { $("#modal-root").innerHTML = ""; return; }
-    if (action === "print-page") { window.print(); return; }
+    if (action === "print-page") {
+      document.body.classList.remove("print-cert-only");
+      window.print();
+      return;
+    }
+    if (action === "print-cert-only") {
+      document.body.classList.add("print-cert-only");
+      const cleanup = () => {
+        document.body.classList.remove("print-cert-only");
+        window.removeEventListener("afterprint", cleanup);
+      };
+      window.addEventListener("afterprint", cleanup);
+      window.print();
+      setTimeout(cleanup, 1200);
+      return;
+    }
 
     if (action === "toggle-font") {
       const next = localStorage.getItem(A11Y_FONT_KEY) === "1" ? "0" : "1";

@@ -486,7 +486,16 @@ def _mini_qr_svg(url: str) -> str:
     try:
         qr = segno.make(url, error="m")
         buf = io.BytesIO()
-        qr.save(buf, kind="svg", scale=2, border=1, dark="#0f172a", light="#ffffff", xmldecl=False)
+        qr.save(
+            buf,
+            kind="svg",
+            border=4,
+            dark="#000000",
+            light="#ffffff",
+            xmldecl=False,
+            omitsize=True,
+            svgclass="segno-qr",
+        )
         return buf.getvalue().decode("utf-8")
     except Exception:
         return ""
@@ -690,7 +699,11 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
 
     if stmt is not None:
         for att in db.scalars(stmt.limit(4)).all():
-            verify_url = f"{verify_origin}/#/verify/{att.cert_code}"
+            verify_url = (
+                f"{verify_origin}/#/verify/{att.cert_code}"
+                if verify_origin.endswith((":8501", ":8510"))
+                else f"{verify_origin}/verify/{att.cert_code}"
+            )
             certs.append(
                 {
                     "cert_code": att.cert_code,

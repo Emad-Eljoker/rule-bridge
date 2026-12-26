@@ -678,10 +678,22 @@ CAREER_EXAM_BUCKETS: Dict[str, List[str]] = {
 
 
 def _build_qr(verify_url: str) -> Dict:
-    """يولّد رمز QR حقيقي ISO/IEC 18004 كـ SVG نظيف + مصفوفة ثنائية لتطبيق Flutter."""
+    """
+    يولّد رمز QR حقيقي ISO/IEC 18004 كـ SVG متجاوب بـ viewBox ومنطقة هدوء 4 وحدات (border=4)
+    حتى لا يُقصّ أبدًا عند التصغير أو الطباعة ويكون قابلًا للمسح الفوري بأي كاميرا هاتف.
+    """
     qr = segno.make(verify_url, error="m")
     buf = io.BytesIO()
-    qr.save(buf, kind="svg", scale=5, border=2, dark="#0d1b2a", light="#ffffff", xmldecl=False)
+    qr.save(
+        buf,
+        kind="svg",
+        border=4,
+        dark="#000000",
+        light="#ffffff",
+        xmldecl=False,
+        omitsize=True,
+        svgclass="segno-qr",
+    )
     svg = buf.getvalue().decode("utf-8")
     matrix = [[1 if cell else 0 for cell in row] for row in qr.matrix]
     return {"qr_svg": svg, "qr_matrix": matrix}
@@ -802,9 +814,17 @@ def get_exam_for_career(
     }
 
 
-def _format_certificate(attempt: ExamAttempt, verify_base_url: str) -> Dict:
+def _build_verify_url(verify_base_url: str, cert_code: str) -> str:
     base = (verify_base_url or "http://127.0.0.1:8501").rstrip("/")
-    verify_url = f"{base}/#/verify/{attempt.cert_code}"
+    # على سيرفر التطوير المنفصل (بورت 8501/8510) نستخدم رابط الهاش مباشرة؛
+    # أما على النطاق الإنتاجي الموحّد (Vercel / HTTPS) نستخدم /verify/{code} الأقصر والأضمن لكل كاميرات الهواتف
+    if base.endswith((":8501", ":8510")):
+        return f"{base}/#/verify/{cert_code}"
+    return f"{base}/verify/{cert_code}"
+
+
+def _format_certificate(attempt: ExamAttempt, verify_base_url: str) -> Dict:
+    verify_url = _build_verify_url(verify_base_url, attempt.cert_code)
     qr = _build_qr(verify_url)
     return {
         "cert_code": attempt.cert_code,
