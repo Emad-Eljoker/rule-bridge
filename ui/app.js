@@ -116,6 +116,7 @@
     "trending-up": '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
     "check": '<polyline points="20 6 9 17 4 12"/>',
     "check-circle": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+    "x": '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
     "x-circle": '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
     "plus": '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
     "external-link": '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
@@ -777,7 +778,7 @@
         <div class="dynamic-opp-head">
           <div>
             <span class="chip info" style="margin-bottom:8px">${svgIcon("sparkles", 13)} محرك البحث الذكي — بلا طريق مسدود</span>
-            <h2 style="margin:0;font-size:1.22rem;font-weight:900">منصات التوظيف الحقيقية وكورسات يوتيوب لـ «${esc(dyn.title)}»</h2>
+            <h2 style="margin:0;font-size:1.22rem;font-weight:700">منصات التوظيف الحقيقية وكورسات يوتيوب لـ «${esc(dyn.title)}»</h2>
             <p class="small muted" style="margin:4px 0 0">${esc(dyn.note)}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -829,7 +830,7 @@
       <div class="pipeline-card">
         <div class="pipeline-head">
           <div>
-            <a href="#/job/${encodeURIComponent(a.job_id)}" style="font-weight:900;font-size:0.98rem;color:var(--ink)">${esc(a.job_title)}</a>
+            <a href="#/job/${encodeURIComponent(a.job_id)}" style="font-weight:700;font-size:0.98rem;color:var(--ink)">${esc(a.job_title)}</a>
             <div class="small muted">${esc(a.company_name)} · تاريخ التقديم: ${fmtDate(a.created_at)}</div>
           </div>
           <span class="chip ${badgeCls}">${esc(a.status_label)}</span>
@@ -847,7 +848,7 @@
           </div>` : ""}
         ${(a.cert_codes || []).length ? `
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            <span class="small muted" style="font-weight:800">شهادات QR المرفقة:</span>
+            <span class="small muted" style="font-weight:600">شهادات QR المرفقة:</span>
             ${a.cert_codes.map((cc) => `<a class="chip ok" href="#/verify/${encodeURIComponent(cc)}">${svgIcon("qr", 12)} ${esc(cc)}</a>`).join("")}
           </div>` : ""}
       </div>`;
@@ -884,7 +885,7 @@
                 data-action="studio-select-skill" data-skill-idx="${idx}">
           <span class="skill-step-num">${done ? svgIcon("check", 14) : m.order}</span>
           <div style="flex:1 1 auto;min-width:0">
-            <div style="font-weight:800;font-size:0.92rem;color:var(--ink)">${esc(m.name)}</div>
+            <div style="font-weight:600;font-size:0.92rem;color:var(--ink)">${esc(m.name)}</div>
             <div class="small muted" style="font-size:0.78rem;line-height:1.4">${esc(m.detail)}</div>
             <div style="margin-top:5px;display:flex;gap:6px;flex-wrap:wrap">
               <span class="chip info">${svgIcon("play-circle", 12)} ${(m.courses || []).length} كورس جاهز</span>
@@ -902,7 +903,7 @@
       <div id="course-studio-root">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
           <div style="flex:1 1 260px">
-            <div style="display:flex;justify-content:space-between;font-size:0.83rem;font-weight:800;margin-bottom:5px;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;justify-content:space-between;font-size:0.83rem;font-weight:600;margin-bottom:5px;gap:8px;flex-wrap:wrap">
               <span id="studio-progress-txt">تقدمك في خبرات الوظيفة: ${doneCount} من ${modules.length} مهارات <span class="muted" style="font-weight:600">(${syncNote})</span></span>
               <span id="studio-progress-pct" class="num">${pct}%</span>
             </div>
@@ -918,7 +919,7 @@
 
         <div class="studio-layout">
           <div>
-            <div class="small muted" style="font-weight:800;margin-bottom:8px">
+            <div class="small muted" style="font-weight:600;margin-bottom:8px">
               اضغط على أي خبرة مطلوبة لتشغيل أقوى كورس يوتيوب لها فورًا:
             </div>
             <div class="skill-stack" id="studio-skill-stack">${skillStackHtml}</div>
@@ -950,7 +951,7 @@
               data-action="studio-select-course" data-course-idx="${idx}">
         ${c.thumbnail ? `<img class="course-thumb" src="${esc(safeUrl(c.thumbnail))}" alt="" loading="lazy" />` : ""}
         <div style="flex:1 1 auto;min-width:0">
-          <div style="font-weight:800;font-size:0.86rem;color:var(--ink)">${esc(c.title)}</div>
+          <div style="font-weight:600;font-size:0.86rem;color:var(--ink)">${esc(c.title)}</div>
           <div class="small muted" style="font-size:0.75rem">
             ${esc(c.instructor)}${c.duration ? " · " + esc(c.duration) : ""}${c.language ? " · " + esc(c.language) : ""}
           </div>
@@ -977,7 +978,7 @@
             ${watchUrl ? `<a class="btn ghost sm" href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer">${svgIcon("external-link", 14)} فتح على يوتيوب</a>` : ""}
           </div>
         </div>
-        <div class="small muted" style="font-weight:800;margin-top:14px">أقوى الشروحات المختارة لهذه النقطة (اضغط للتبديل داخل المشغّل):</div>
+        <div class="small muted" style="font-weight:600;margin-top:14px">أقوى الشروحات المختارة لهذه النقطة (اضغط للتبديل داخل المشغّل):</div>
         <div class="course-variants">${variantsHtml}</div>
       </div>`;
   }
@@ -1073,7 +1074,7 @@
       <div class="onboarding-panel ${isHr ? "hr-panel" : ""}" id="${isHr ? "hr-ob-" : "seeker-ob-"}${esc(chk.application_id)}">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div>
-            <div style="font-weight:900;font-size:0.95rem;display:flex;align-items:center;gap:6px">
+            <div style="font-weight:700;font-size:0.95rem;display:flex;align-items:center;gap:6px">
               ${svgIcon("clipboard-check", 17)}
               <span>${isHr ? "مسوغات التعيين الرسمية (8 مستندات مصرية)" : esc(chk.company_name) + " — " + esc(chk.job_title)}</span>
             </div>
@@ -1099,7 +1100,7 @@
           <span class="company-mark">${esc(initialsOf(c.name))}</span>
           <div style="flex:1 1 auto;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <h3 style="margin:0;font-size:1.02rem;font-weight:900;line-height:1.35">${esc(c.name)}</h3>
+              <h3 style="margin:0;font-size:1.02rem;font-weight:700;line-height:1.35">${esc(c.name)}</h3>
               ${c.verified ? `<span class="chip ok">${svgIcon("shield-check", 12)} موثّقة</span>` : ""}
             </div>
             <div class="small muted" style="font-weight:700;margin-top:2px">${esc(c.sector)}</div>
@@ -1130,7 +1131,7 @@
 
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <div style="font-weight:900;font-size:0.93rem">
+        <div style="font-weight:700;font-size:0.93rem">
           الأوراق المطلوبة: <span class="num">${doneCnt}</span> من <span class="num">${docs.length}</span> جاهز (<span class="num">${pct}%</span>)
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -1167,7 +1168,7 @@
 
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <div style="font-weight:900;font-size:0.95rem">
+        <div style="font-weight:700;font-size:0.95rem">
           نسبة تجهيز الأوراق: <span class="num">${doneCnt}</span> من <span class="num">${docs.length}</span> (<span class="num">${pct}%</span>)
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -1297,7 +1298,7 @@
 
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <div style="font-weight:900;font-size:0.9rem">
+        <div style="font-weight:700;font-size:0.9rem">
           جاهزيتك: <span class="num">${doneCnt}</span> من <span class="num">${docs.length}</span> (<span class="num">${pct}%</span>)
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -1570,7 +1571,7 @@
 
     const followUpsHtml = followUps.length ? `
       <div class="ai-followups-wrap">
-        <div class="small muted" style="font-weight:800;margin-bottom:8px">${svgIcon("sparkles", 14)} أسئلة متابعة مقترحة (اضغط للسؤال فورًا):</div>
+        <div class="small muted" style="font-weight:600;margin-bottom:8px">${svgIcon("sparkles", 14)} أسئلة متابعة مقترحة (اضغط للسؤال فورًا):</div>
         <div class="ai-followups">
           ${followUps.map((fq) => o.context === "docs"
             ? `<a class="ai-followup-chip" href="#/docs?q=${encodeURIComponent(fq)}">${svgIcon("search", 13)}<span>${esc(fq)}</span></a>`
@@ -1726,7 +1727,7 @@
     if (state.aiBusy) {
       html += `
         <div class="ai-loading-card" aria-live="polite">
-          <div style="display:flex;align-items:center;gap:10px;font-weight:900;color:var(--primary)">
+          <div style="display:flex;align-items:center;gap:10px;font-weight:700;color:var(--primary)">
             <div class="spinner"></div>
             <span>جارٍ التحليل عبر محرك RULE BRIDGE AI والبحث في قاعدة البيانات الحية…</span>
           </div>
@@ -1885,7 +1886,7 @@
 
           <div class="ai-status-summary">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <span class="small" style="font-weight:900">المحرك النشط حاليًا:</span>
+              <span class="small" style="font-weight:700">المحرك النشط حاليًا:</span>
               <span class="chip ${st.is_live_ai ? "ok" : "info"}">
                 ${svgIcon(st.is_live_ai ? "zap" : "cpu", 13)} <span>${esc(st.active_engine_label)}</span>
               </span>
@@ -1904,7 +1905,7 @@
           </div>
 
           <form id="ai-settings-form" autocomplete="off">
-            <div class="small muted" style="font-weight:900;margin-bottom:7px">اختر مزود الذكاء الاصطناعي:</div>
+            <div class="small muted" style="font-weight:700;margin-bottom:7px">اختر مزود الذكاء الاصطناعي:</div>
             <div class="ai-provider-grid">
               ${providerOpts.map((po) => `
                 <label class="ai-provider-opt ${st.provider === po.id ? "active" : ""}" data-ai-prov-card="${esc(po.id)}">
@@ -1954,7 +1955,7 @@
             <div class="ai-cfg-section" id="ai-sec-openai">
               <h4><span>${svgIcon("globe", 15)} إعدادات Groq / OpenAI / OpenRouter</span></h4>
               <div class="ai-preset-row">
-                <span class="small muted" style="font-weight:800;align-self:center">تعبئة سريعة:</span>
+                <span class="small muted" style="font-weight:600;align-self:center">تعبئة سريعة:</span>
                 ${presets.map((pr) => `
                   <button type="button" class="btn xs soft" data-ai-preset-url="${esc(pr.base_url)}" data-ai-preset-model="${esc(pr.default_model)}">
                     ${esc(pr.label)}
@@ -2002,7 +2003,7 @@
               </div>
               ${ollamaModels.length ? `
                 <div class="ai-preset-row" style="margin-top:10px;margin-bottom:0">
-                  <span class="small muted" style="font-weight:800;align-self:center">موديلات مكتشفة على جهازك:</span>
+                  <span class="small muted" style="font-weight:600;align-self:center">موديلات مكتشفة على جهازك:</span>
                   ${ollamaModels.slice(0, 6).map((om) => `
                     <button type="button" class="btn xs ghost" data-ai-ollama-pick="${esc(om)}">${esc(om)}</button>`).join("")}
                 </div>` : ""}
@@ -2277,7 +2278,7 @@
 
         <section class="dash-command-row">
           <div class="readiness-card">
-            <div style="font-weight:900;font-size:0.96rem;display:flex;align-items:center;gap:6px">
+            <div style="font-weight:700;font-size:0.96rem;display:flex;align-items:center;gap:6px">
               ${svgIcon("trending-up", 17)}<span>مؤشر جاهزية مسارك المهني</span>
             </div>
             ${renderReadinessRingSvg(p.readiness_score)}
@@ -2655,7 +2656,7 @@
             ${j.is_free_training ? '<span class="chip purple">تدريب مجاني</span>' : ""}
             ${cqCnt > 0 ? `<span class="chip purple">${svgIcon("help-circle", 12)} <span class="num">${cqCnt}</span> أسئلة مخصصة</span>` : ""}
           </div>
-          <a href="#/job/${encodeURIComponent(j.id)}" style="font-weight:900;font-size:1rem;color:var(--ink)">${esc(j.title)}</a>
+          <a href="#/job/${encodeURIComponent(j.id)}" style="font-weight:700;font-size:1rem;color:var(--ink)">${esc(j.title)}</a>
           <div class="rec-job-stats">
             <span>${svgIcon("eye", 14)} <b class="num">${j.views_count || 0}</b> مشاهدة</span>
             <span>${svgIcon("users", 14)} <b class="num">${j.applicants_count || 0}</b> متقدم</span>
@@ -2728,7 +2729,7 @@
           </div>
         </div>` : `
         <div class="demo-box">
-          <div class="small muted" style="font-weight:800">تجربة فورية بضغطة واحدة (وضع المعاينة فقط):</div>
+          <div class="small muted" style="font-weight:600">تجربة فورية بضغطة واحدة (وضع المعاينة فقط):</div>
           <div class="demo-login-grid">
             <button type="button" class="demo-btn" data-action="demo-login" data-demo-role="job_seeker" data-next="${esc(nextHash)}">
               <span class="ico-badge sm">${svgIcon("user", 17)}</span>
@@ -2749,7 +2750,7 @@
 
     const registerHtml = `
       <form id="auth-register-form" data-next="${esc(nextHash)}">
-        <div class="small muted" style="font-weight:800;margin-bottom:8px">اختر نوع الحساب:</div>
+        <div class="small muted" style="font-weight:600;margin-bottom:8px">اختر نوع الحساب:</div>
         <div class="role-cards">
           <label class="role-card ${defaultRole === "job_seeker" ? "active" : ""}" data-role-card="job_seeker">
             <input type="radio" name="reg_role" value="job_seeker" ${defaultRole === "job_seeker" ? "checked" : ""} />
@@ -2847,47 +2848,93 @@
 
     const gateBannerHtml = (!state.profile && (route.query.gated === "1" || state.authRequired)) ? `
       <div class="auth-gate-banner">
-        <span class="ico-badge sm">${svgIcon("lock", 18)}</span>
-        <div style="flex:1 1 240px">
-          <b>التسجيل أو تسجيل الدخول مطلوب للوصول إلى خدمات RULE BRIDGE</b>
-          <div class="small muted">لضمان أمان الحسابات وحفظ طلباتك وكورساتك وشهادات الـ QR، يرجى تسجيل الدخول بحسابك أو إنشاء حساب مجاني جديد.</div>
+        <span class="ico-badge sm">${svgIcon("lock", 17)}</span>
+        <div style="flex:1 1 200px">
+          <b>تسجيل الدخول مطلوب للوصول للمنصة</b>
+          <div class="small muted">سجّل دخولك أو أنشئ حسابًا مجانيًا في ثوانٍ لحفظ طلباتك وكورساتك وشهاداتك.</div>
         </div>
       </div>` : "";
 
     return `
-      <div class="auth-shell">
-        <div class="page-head" style="justify-content:center;text-align:center">
-          <div>
-            <h1>${mode === "register" ? "إنشاء حساب جديد على RULE BRIDGE 4.2" : "تسجيل الدخول إلى RULE BRIDGE 4.2"}</h1>
-            <p>بوابة آمنة بنظام صلاحيات متكامل (باحث عن عمل · مسؤول توظيف · إدارة النظام) لحفظ ملفك وشهاداتك.</p>
+      <div class="auth-split ${mode === "register" ? "is-register" : ""}">
+        <div class="auth-main-col">
+          <div class="auth-brand-head">
+            <div class="auth-kicker">${svgIcon("shield-check", 13)} بوابة موثّقة وآمنة — RULE BRIDGE</div>
+            <h1>${mode === "register" ? "إنشاء حساب جديد" : "تسجيل الدخول إلى حسابك"}</h1>
+            <p>${mode === "register"
+              ? "اختر دورك (باحث عن عمل أو شركة) وابدأ رحلتك المهنية والخدمية فورًا."
+              : "أدخل بريدك الإلكتروني وكلمة المرور للوصول إلى لوحة التحكم وجميع الخدمات."}</p>
+          </div>
+
+          ${gateBannerHtml}
+          ${signedInNotice}
+
+          <div class="seg-tabs auth-seg-tabs">
+            <a class="seg-tab ${mode === "login" ? "active" : ""}" href="#/auth?mode=login">
+              ${svgIcon("log-in", 15)}<span>تسجيل الدخول</span>
+            </a>
+            <a class="seg-tab ${mode === "register" ? "active" : ""}" href="#/auth?mode=register">
+              ${svgIcon("user", 15)}<span>إنشاء حساب جديد</span>
+            </a>
+          </div>
+
+          <div class="auth-card">
+            ${mode === "register" ? registerHtml : loginHtml}
           </div>
         </div>
 
-        ${gateBannerHtml}
-        ${signedInNotice}
+        <aside class="auth-showcase" aria-label="مميزات المنصة">
+          <div class="auth-showcase-top">
+            <div class="auth-showcase-brand">
+              <div class="brand-mark">RB</div>
+              <div>
+                <b>RULE BRIDGE</b>
+                <span>منصة التوظيف والأوراق الرسمية في مصر</span>
+              </div>
+            </div>
+            <h2>كل ما تحتاجه من أول مهارة حتى استلام الوظيفة</h2>
+            <p>منصة مصرية متكاملة تجمع بين سوق العمل الحقيقي، الكورسات المدمجة، اختبارات الكفاءة الموثّقة بـ QR، ودليل الأوراق ومسوغات التعيين الرسمية.</p>
+          </div>
 
-        <div class="seg-tabs">
-          <a class="seg-tab ${mode === "login" ? "active" : ""}" href="#/auth?mode=login">
-            ${svgIcon("log-in", 16)}<span>تسجيل الدخول</span>
-          </a>
-          <a class="seg-tab ${mode === "register" ? "active" : ""}" href="#/auth?mode=register">
-            ${svgIcon("user", 16)}<span>إنشاء حساب جديد</span>
-          </a>
-        </div>
+          <div class="auth-feature-list">
+            <div class="auth-feature-item">
+              <span class="auth-feature-ico">${svgIcon("briefcase", 17)}</span>
+              <div>
+                <b>وظائف وتدريبات مجانية بالخريطة</b>
+                <span>فرص حقيقية للطلاب، عمل أونلاين، ذوي الهمم، وترشيح ذكي حسب مهاراتك.</span>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <span class="auth-feature-ico">${svgIcon("award", 17)}</span>
+              <div>
+                <b>شهادات كفاءة A4 برمز QR فوري</b>
+                <span>اختبارات عملية وCV احترافي متوافق مع ATS يمكن للشركات التحقق منه بمسحة واحدة.</span>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <span class="auth-feature-ico">${svgIcon("landmark", 17)}</span>
+              <div>
+                <b>دليل الأوراق الرسمية ومسوغات التعيين</b>
+                <span>أكثر من 25 دليلًا مصريًا بالعامية مع تحقق حي من البوابات الحكومية (.gov.eg).</span>
+              </div>
+            </div>
+            <div class="auth-feature-item">
+              <span class="auth-feature-ico">${svgIcon("sparkles", 17)}</span>
+              <div>
+                <b>المستشار الذكي المدعوم بـ Gemini AI</b>
+                <span>تحليل فوري لأسئلتك المهنية والإدارية بخطة عملية واضحة خطوة بخطوة.</span>
+              </div>
+            </div>
+          </div>
 
-        <div class="auth-card">
-          ${mode === "register" ? registerHtml : loginHtml}
-        </div>
-
-        <div class="card" style="margin-top:16px;padding:14px 18px">
-          <form id="auth-qr-verify-form" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <span class="small" style="font-weight:800;display:inline-flex;align-items:center;gap:6px;color:var(--ink-2)">
-              ${svgIcon("qr", 16)} للتحقق المباشر من شهادة QR دون تسجيل:
-            </span>
-            <input id="auth-qr-code-input" dir="ltr" style="flex:1 1 170px;min-height:38px;padding:6px 12px;border-radius:10px;border:1.5px solid var(--line-strong)" placeholder="RB-CERT-XXXXXX" />
-            <button type="submit" class="btn xs soft">${svgIcon("search", 13)} فحص الشهادة</button>
-          </form>
-        </div>
+          <div class="auth-qr-panel">
+            <div class="auth-qr-title">${svgIcon("qr", 15)} تحقق فوري من شهادة QR (للشركات دون تسجيل)</div>
+            <form id="auth-qr-verify-form" class="auth-qr-form">
+              <input id="auth-qr-code-input" dir="ltr" placeholder="RB-CERT-XXXXXX" />
+              <button type="submit" class="btn sm">${svgIcon("search", 14)} فحص</button>
+            </form>
+          </div>
+        </aside>
       </div>`;
   };
 
@@ -2947,7 +2994,7 @@
         <div class="auth-shell">
           <div class="auth-card" style="text-align:center">
             <span class="ico-badge rose" style="width:58px;height:58px;margin:0 auto 12px">${svgIcon("shield", 28)}</span>
-            <h1 style="margin:0 0 8px;font-size:1.4rem;font-weight:900">منطقة مخصصة لمدير النظام فقط (Admin)</h1>
+            <h1 style="margin:0 0 8px;font-size:1.4rem;font-weight:700">منطقة مخصصة لمدير النظام فقط (Admin)</h1>
             <p class="muted" style="max-width:500px;margin:0 auto 18px">
               حسابك الحالي لا يملك صلاحية مدير النظام العام لعرض الحسابات وسجل الأنشطة وإدارة الصلاحيات.
             </p>
@@ -3086,7 +3133,7 @@
             ${(uq || uRole || uStatus) ? '<a class="btn ghost sm" href="#/admin?tab=users">إعادة ضبط</a>' : ""}
           </form>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-            <div style="font-weight:900;font-size:0.98rem">المستخدمون المسجّلون (${users.length})</div>
+            <div style="font-weight:700;font-size:0.98rem">المستخدمون المسجّلون (${users.length})</div>
             <span class="small muted">النقطة الخضراء تعني وجود جلسة دخول نشطة حاليًا</span>
           </div>
           <div class="grid" style="gap:12px">${userCardsHtml}</div>
@@ -3120,7 +3167,7 @@
             ${(aq || aAction) ? '<a class="btn ghost sm" href="#/admin?tab=activity">مسح الفلتر</a>' : ""}
           </form>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-            <div style="font-weight:900;font-size:0.98rem">سجل الأنشطة الحي — مين دخل وعمل إيه؟ (${events.length})</div>
+            <div style="font-weight:700;font-size:0.98rem">سجل الأنشطة الحي — مين دخل وعمل إيه؟ (${events.length})</div>
             <span class="chip info">مرتّب من الأحدث إلى الأقدم</span>
           </div>
           <div class="grid" style="gap:9px">${actRowsHtml}</div>
@@ -3149,7 +3196,7 @@
                   ${topActors.map((a, idx) => `
                     <div class="admin-top-actor">
                       <span class="admin-rank-num">${idx + 1}</span>
-                      <span style="flex:1 1 auto;font-weight:800;font-size:0.88rem;min-width:0;overflow-wrap:anywhere">${esc(a.actor)}</span>
+                      <span style="flex:1 1 auto;font-weight:600;font-size:0.88rem;min-width:0;overflow-wrap:anywhere">${esc(a.actor)}</span>
                       <span class="chip info"><b class="num">${a.events_count}</b> نشاط</span>
                     </div>`).join("")}
                 </div>`
@@ -3277,60 +3324,62 @@
 
       $("#modal-root").innerHTML = `
         <div class="modal-back" data-modal-backdrop="1">
-          <div class="modal modal-lg">
-            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-              <div style="display:flex;align-items:center;gap:12px">
-                <span class="avatar-dot" style="width:44px;height:44px;font-size:0.95rem">${esc(initialsOf(u.full_name))}</span>
+          <div class="modal modal-lg modal-pro">
+            <div class="modal-head">
+              <div class="modal-head-title">
+                <span class="avatar-dot" style="width:42px;height:42px;font-size:0.9rem">${esc(initialsOf(u.full_name))}</span>
                 <div>
-                  <h3 style="margin:0">${esc(u.full_name)}</h3>
-                  <div class="small muted" dir="ltr">${esc(u.email)} ${u.phone ? "· " + esc(u.phone) : ""}</div>
+                  <h3>${esc(u.full_name)}</h3>
+                  <div class="modal-sub email-ltr">${esc(u.email)} ${u.phone ? "· " + esc(u.phone) : ""}</div>
                 </div>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 ${renderAdminRoleChip(u.role, u.role_label)}
                 <span class="chip ${u.is_active ? "ok" : "danger"}">${u.is_active ? "نشط" : "موقوف"}</span>
-                <button type="button" class="btn xs ghost" data-action="close-modal">إغلاق</button>
+                <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
               </div>
             </div>
 
-            <div class="admin-modal-summary">
-              <span><b>مرات الدخول:</b> <span class="num">${u.login_count || 0}</span></span>
-              <span><b>آخر دخول:</b> ${u.last_login_at ? fmtDateTime(u.last_login_at) : "لم يدخل بعد"}</span>
-              <span><b>تاريخ التسجيل:</b> ${fmtDate(u.created_at)}</span>
-              <span><b>المدينة:</b> ${esc(u.city || "—")}</span>
-            </div>
+            <div class="modal-body">
+              <div class="admin-modal-summary">
+                <span><b>مرات الدخول:</b> <span class="num">${u.login_count || 0}</span></span>
+                <span><b>آخر دخول:</b> ${u.last_login_at ? fmtDateTime(u.last_login_at) : "لم يدخل بعد"}</span>
+                <span><b>تاريخ التسجيل:</b> ${fmtDate(u.created_at)}</span>
+                <span><b>المدينة:</b> ${esc(u.city || "—")}</span>
+              </div>
 
-            ${apps.length ? `
-              <div style="margin:14px 0">
-                <div style="font-weight:900;font-size:0.88rem;margin-bottom:7px">${svgIcon("briefcase", 15)} الوظائف التي تقدّم لها (${apps.length})</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  ${apps.map((a) => `<span class="chip info">${esc(a.job_title)} — ${esc(a.company_name)} (${esc(a.status)})</span>`).join("")}
-                </div>
-              </div>` : ""}
+              ${apps.length ? `
+                <div style="margin:16px 0">
+                  <div class="modal-section-lbl">${svgIcon("briefcase", 15)} الوظائف التي تقدّم لها (${apps.length})</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    ${apps.map((a) => `<span class="chip info">${esc(a.job_title)} — ${esc(a.company_name)} (${esc(a.status)})</span>`).join("")}
+                  </div>
+                </div>` : ""}
 
-            ${exams.length ? `
-              <div style="margin:14px 0">
-                <div style="font-weight:900;font-size:0.88rem;margin-bottom:7px">${svgIcon("award", 15)} الاختبارات وشهادات QR (${exams.length})</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  ${exams.map((ex) => `<a class="chip ${ex.passed ? "ok" : "warn"}" href="#/verify/${encodeURIComponent(ex.cert_code)}" data-action="close-modal">${svgIcon("qr", 12)} ${esc(ex.job_title)} (${ex.percentage}%)</a>`).join("")}
-                </div>
-              </div>` : ""}
+              ${exams.length ? `
+                <div style="margin:16px 0">
+                  <div class="modal-section-lbl">${svgIcon("award", 15)} الاختبارات وشهادات QR (${exams.length})</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    ${exams.map((ex) => `<a class="chip ${ex.passed ? "ok" : "warn"}" href="#/verify/${encodeURIComponent(ex.cert_code)}" data-action="close-modal">${svgIcon("qr", 12)} ${esc(ex.job_title)} (${ex.percentage}%)</a>`).join("")}
+                  </div>
+                </div>` : ""}
 
-            <div style="margin-top:14px">
-              <div style="font-weight:900;font-size:0.9rem;margin-bottom:8px">${svgIcon("clock", 15)} التسلسل الزمني الكامل لأنشطة الحساب (${evs.length})</div>
-              ${evs.length
-                ? `<div class="grid" style="gap:8px;max-height:360px;overflow-y:auto;padding-inline-end:4px">
-                    ${evs.map((ev) => `
-                      <div class="admin-activity-row">
-                        <div class="admin-activity-head">
-                          <span class="chip ${adminActionChipClass(ev.action)}">${esc(ev.action_label)}</span>
-                          <span style="font-weight:700;font-size:0.86rem">${esc(ev.summary)}</span>
-                          <span class="spacer"></span>
-                          <span class="small muted">${fmtDateTime(ev.ts)}</span>
-                        </div>
-                      </div>`).join("")}
-                  </div>`
-                : '<div class="empty" style="padding:18px"><b>لا توجد أنشطة مسجّلة لهذا الحساب حتى الآن</b></div>'}
+              <div style="margin-top:16px">
+                <div class="modal-section-lbl">${svgIcon("clock", 15)} التسلسل الزمني الكامل لأنشطة الحساب (${evs.length})</div>
+                ${evs.length
+                  ? `<div class="grid" style="gap:8px;max-height:360px;overflow-y:auto;padding-inline-end:4px">
+                      ${evs.map((ev) => `
+                        <div class="admin-activity-row">
+                          <div class="admin-activity-head">
+                            <span class="chip ${adminActionChipClass(ev.action)}">${esc(ev.action_label)}</span>
+                            <span style="font-weight:600;font-size:0.86rem;color:var(--ink)">${esc(ev.summary)}</span>
+                            <span class="spacer"></span>
+                            <span class="small muted">${fmtDateTime(ev.ts)}</span>
+                          </div>
+                        </div>`).join("")}
+                    </div>`
+                  : '<div class="empty" style="padding:18px"><b>لا توجد أنشطة مسجّلة لهذا الحساب حتى الآن</b></div>'}
+              </div>
             </div>
           </div>
         </div>`;
@@ -3343,49 +3392,59 @@
   function openAdminCreateUserModal() {
     $("#modal-root").innerHTML = `
       <div class="modal-back" data-modal-backdrop="1">
-        <div class="modal">
-          <h3>${svgIcon("plus", 18)} إنشاء مستخدم أو مدير نظام جديد</h3>
-          <p class="small muted" style="margin:0 0 14px">أضف حسابًا جديدًا بأي صلاحية (باحث عن عمل، مسؤول توظيف، أو مدير نظام Admin) مباشرة في قاعدة البيانات.</p>
-          <form id="admin-create-user-form">
-            <div class="form-grid">
-              <div class="field">
-                <label for="acu-name">الاسم الكامل *</label>
-                <input id="acu-name" required minlength="2" placeholder="الاسم الثلاثي" />
-              </div>
-              <div class="field">
-                <label for="acu-email">البريد الإلكتروني *</label>
-                <input id="acu-email" type="email" dir="ltr" required placeholder="user@example.com" />
-              </div>
-              <div class="field">
-                <label for="acu-pass">كلمة المرور (6 أحرف فأكثر) *</label>
-                <div class="pass-input-wrap">
-                  <input id="acu-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="كلمة مرور قوية" data-pass-watch="1" />
-                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="acu-pass" aria-label="إظهار كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye", 16)}</button>
-                </div>
-                <div class="pass-kbd-warn" data-pass-warn="acu-pass" hidden></div>
-              </div>
-              <div class="field">
-                <label for="acu-role">الصلاحية *</label>
-                <select id="acu-role">
-                  <option value="job_seeker">باحث عن عمل / طالب</option>
-                  <option value="recruiter">مسؤول توظيف / شركة</option>
-                  <option value="admin">مدير النظام (Admin)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="acu-phone">رقم الهاتف</label>
-                <input id="acu-phone" dir="ltr" placeholder="010xxxxxxxx" />
-              </div>
-              <div class="field">
-                <label for="acu-city">المدينة</label>
-                <input id="acu-city" value="القاهرة" />
-              </div>
-              <div class="field full">
-                <label for="acu-company">اسم الشركة أو الجهة (اختياري)</label>
-                <input id="acu-company" placeholder="مثال: إدارة RULE BRIDGE أو اسم الشركة" />
+        <div class="modal modal-pro">
+          <div class="modal-head">
+            <div class="modal-head-title">
+              <span class="ico-badge sm">${svgIcon("plus", 18)}</span>
+              <div>
+                <h3>إنشاء مستخدم أو مدير نظام جديد</h3>
+                <div class="modal-sub">أضف حسابًا جديدًا بأي صلاحية مباشرة في قاعدة البيانات</div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+          <form id="admin-create-user-form">
+            <div class="modal-body">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="acu-name">الاسم الكامل *</label>
+                  <input id="acu-name" required minlength="2" placeholder="الاسم الثلاثي" />
+                </div>
+                <div class="field">
+                  <label for="acu-email">البريد الإلكتروني *</label>
+                  <input id="acu-email" type="email" dir="ltr" required placeholder="user@example.com" />
+                </div>
+                <div class="field">
+                  <label for="acu-pass">كلمة المرور (6 أحرف فأكثر) *</label>
+                  <div class="pass-input-wrap">
+                    <input id="acu-pass" type="password" dir="ltr" required minlength="6" autocomplete="new-password" placeholder="كلمة مرور قوية" data-pass-watch="1" />
+                    <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="acu-pass" aria-label="إظهار كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye", 16)}</button>
+                  </div>
+                  <div class="pass-kbd-warn" data-pass-warn="acu-pass" hidden></div>
+                </div>
+                <div class="field">
+                  <label for="acu-role">الصلاحية *</label>
+                  <select id="acu-role">
+                    <option value="job_seeker">باحث عن عمل / طالب</option>
+                    <option value="recruiter">مسؤول توظيف / شركة</option>
+                    <option value="admin">مدير النظام (Admin)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="acu-phone">رقم الهاتف</label>
+                  <input id="acu-phone" dir="ltr" placeholder="010xxxxxxxx" />
+                </div>
+                <div class="field">
+                  <label for="acu-city">المدينة</label>
+                  <input id="acu-city" value="القاهرة" />
+                </div>
+                <div class="field full">
+                  <label for="acu-company">اسم الشركة أو الجهة (اختياري)</label>
+                  <input id="acu-company" placeholder="مثال: إدارة RULE BRIDGE أو اسم الشركة" />
+                </div>
+              </div>
+            </div>
+            <div class="modal-foot">
               <button class="btn ok" type="submit">${svgIcon("check-circle", 16)} إنشاء الحساب الآن</button>
               <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
             </div>
@@ -3426,35 +3485,53 @@
   function openAdminResetPasswordModal(userId, userName, userEmail) {
     $("#modal-root").innerHTML = `
       <div class="modal-back" data-modal-backdrop="1">
-        <div class="modal">
-          <h3>${svgIcon("key", 18)} تحديث كلمة المرور — ${esc(userName || userId)}</h3>
-          ${userEmail ? `
-            <div class="admin-modal-summary" style="margin:8px 0 12px;align-items:center;justify-content:space-between">
-              <span><b>البريد المستخدم لتسجيل الدخول:</b> <span dir="ltr" class="code-ltr">${esc(userEmail)}</span></span>
-              <button type="button" class="btn xs soft" data-action="copy-text" data-copy="${esc(userEmail)}">${svgIcon("copy", 13)} نسخ البريد</button>
-            </div>` : ""}
-          <p class="small muted" style="margin:0 0 14px">أدخل كلمة المرور الجديدة (6 أحرف على الأقل — يفضّل بالإنجليزية). اضغط أيقونة العين للتأكد مما تكتبه قبل الحفظ.</p>
-          <form id="admin-reset-pass-form" autocomplete="off">
-            <div class="form-grid">
-              <div class="field full">
-                <label for="arp-pass">كلمة المرور الجديدة *</label>
-                <div class="pass-input-wrap">
-                  <input id="arp-pass" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="مثال: Emad@2026" data-pass-watch="1" />
-                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass" aria-label="إخفاء كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
-                </div>
-                <div class="pass-kbd-warn" data-pass-warn="arp-pass" hidden></div>
-              </div>
-              <div class="field full">
-                <label for="arp-pass-confirm">تأكيد كلمة المرور الجديدة *</label>
-                <div class="pass-input-wrap">
-                  <input id="arp-pass-confirm" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="أعد كتابة نفس كلمة المرور للتأكيد" data-pass-watch="1" />
-                  <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass-confirm" aria-label="إخفاء تأكيد كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
-                </div>
-                <div class="pass-kbd-warn" data-pass-warn="arp-pass-confirm" hidden></div>
+        <div class="modal modal-pro">
+          <div class="modal-head">
+            <div class="modal-head-title">
+              <span class="ico-badge sm">${svgIcon("key", 18)}</span>
+              <div>
+                <h3>تحديث كلمة المرور</h3>
+                <div class="modal-sub">الحساب: ${esc(userName || userId)}</div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
-              <button class="btn" type="submit">${svgIcon("check", 15)} حفظ كلمة المرور الجديدة</button>
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+
+          <form id="admin-reset-pass-form" autocomplete="off">
+            <div class="modal-body">
+              ${userEmail ? `
+                <div class="modal-email-card">
+                  <div>
+                    <span class="modal-email-lbl">البريد الإلكتروني المستخدم للدخول</span>
+                    <div class="modal-email-val email-ltr">${esc(userEmail)}</div>
+                  </div>
+                  <button type="button" class="btn xs soft" data-action="copy-text" data-copy="${esc(userEmail)}">${svgIcon("copy", 13)} نسخ البريد</button>
+                </div>` : ""}
+
+              <p class="small muted" style="margin:0 0 16px">أدخل كلمة المرور الجديدة (6 أحرف إنجليزية على الأقل). يمكنك إخفاؤها أو إظهارها عبر زر العين.</p>
+
+              <div class="form-grid">
+                <div class="field full">
+                  <label for="arp-pass">كلمة المرور الجديدة *</label>
+                  <div class="pass-input-wrap">
+                    <input id="arp-pass" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="مثال: Emad@2026" data-pass-watch="1" />
+                    <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass" aria-label="إخفاء كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
+                  </div>
+                  <div class="pass-kbd-warn" data-pass-warn="arp-pass" hidden></div>
+                </div>
+                <div class="field full">
+                  <label for="arp-pass-confirm">تأكيد كلمة المرور الجديدة *</label>
+                  <div class="pass-input-wrap">
+                    <input id="arp-pass-confirm" type="text" dir="ltr" required minlength="6" autocomplete="off" spellcheck="false" placeholder="أعد كتابة كلمة المرور للتأكيد" data-pass-watch="1" />
+                    <button type="button" class="pass-toggle-btn" data-action="toggle-pass-vis" data-target-id="arp-pass-confirm" aria-label="إخفاء تأكيد كلمة المرور" title="إظهار / إخفاء كلمة المرور">${svgIcon("eye-off", 16)}</button>
+                  </div>
+                  <div class="pass-kbd-warn" data-pass-warn="arp-pass-confirm" hidden></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="modal-foot">
+              <button class="btn" type="submit">${svgIcon("check", 16)} حفظ كلمة المرور الجديدة</button>
               <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
             </div>
           </form>
@@ -3611,7 +3688,7 @@
       ${dynHtml}
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-        <div style="font-weight:900;font-size:1.05rem">
+        <div style="font-weight:700;font-size:1.05rem">
           ${q ? `نتائج المنصة لـ «${esc(q)}» (${res.count})` : `الوظائف والتدريبات المتاحة الآن (${res.count})`}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -3659,7 +3736,7 @@
       </div>` : "";
 
     const closedBanner = !j.is_active ? `
-      <div style="margin-top:12px;padding:11px 14px;border-radius:12px;background:var(--danger-soft);color:var(--danger);font-size:0.85rem;font-weight:800;display:flex;align-items:center;gap:8px">
+      <div style="margin-top:12px;padding:11px 14px;border-radius:12px;background:var(--danger-soft);color:var(--danger);font-size:0.85rem;font-weight:600;display:flex;align-items:center;gap:8px">
         ${svgIcon("archive", 17)}<span>هذه الوظيفة مغلقة حاليًا من قِبل مسؤول التوظيف، لكن يمكنك استعراض مهاراتها وكورساتها للتجهيز لفرص مماثلة.</span>
       </div>` : "";
 
@@ -3682,7 +3759,7 @@
     }
 
     const companyTitleRow = j.company_id
-      ? `<a href="#/company/${encodeURIComponent(j.company_id)}" style="display:inline-flex;align-items:center;gap:6px;font-weight:900;color:var(--primary)">
+      ? `<a href="#/company/${encodeURIComponent(j.company_id)}" style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--primary)">
            <span>${esc(j.company_name)}</span>
            <span class="chip ok">${svgIcon("shield-check", 12)} شركة موثّقة</span>
          </a> · <span class="muted" style="font-weight:600">${esc(j.company_sector)}</span>`
@@ -3720,8 +3797,8 @@
           </span>
           <div style="flex:1 1 280px">
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${jobBadgesHtml(j)}</div>
-            <h1 style="margin:0;font-size:1.45rem;font-weight:900">${esc(j.title)}</h1>
-            <div style="margin-top:4px;font-weight:800;color:var(--primary);font-size:0.95rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <h1 style="margin:0;font-size:1.45rem;font-weight:700">${esc(j.title)}</h1>
+            <div style="margin-top:4px;font-weight:600;color:var(--primary);font-size:0.95rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               ${companyTitleRow}
             </div>
             <div class="job-meta-row" style="margin-top:8px">
@@ -3771,7 +3848,7 @@
         <div class="map-split">
           <iframe class="map-frame" src="${esc(safeUrl(j.map_embed_url))}" loading="lazy" title="خريطة موقع الوظيفة"></iframe>
           <div class="map-info">
-            <div style="font-weight:900;font-size:1rem">${esc(j.company_name)}</div>
+            <div style="font-weight:700;font-size:1rem">${esc(j.company_name)}</div>
             <div class="small muted">${esc(j.address)}</div>
             <div class="chip">${esc(j.work_mode_label)}</div>
             <div class="small muted" dir="ltr" style="text-align:right">GPS: ${Number(j.lat).toFixed(4)}, ${Number(j.lng).toFixed(4)}</div>
@@ -3878,7 +3955,7 @@
             ${p.hotline ? `<span class="chip teal">${svgIcon("phone", 12)} <span dir="ltr">${esc(p.hotline)}</span></span>` : ""}
           </div>
           <span class="small muted">${esc(p.description)}</span>
-          <span class="small" style="color:var(--primary);font-weight:800;margin-top:auto">${svgIcon("external-link", 13)} ${esc(p.host || p.url)}</span>
+          <span class="small" style="color:var(--primary);font-weight:600;margin-top:auto">${svgIcon("external-link", 13)} ${esc(p.host || p.url)}</span>
         </a>`).join("");
 
       return `
@@ -3905,7 +3982,7 @@
 
         <div class="page-head" style="margin-bottom:12px">
           <div>
-            <h2 style="margin:0;font-size:1.2rem;font-weight:900">المجالات الرسمية الخمسة في مصر</h2>
+            <h2 style="margin:0;font-size:1.2rem;font-weight:700">المجالات الرسمية الخمسة في مصر</h2>
             <p class="small muted">اختر المجال لتصفح جميع الخدمات المعتمدة وقوائم الأوراق الرسمية مع التحقق الحي من المصدر.</p>
           </div>
         </div>
@@ -3970,7 +4047,7 @@
 
     const understoodBanner = q && res.understood_label && !unifiedAiHtml ? `
       <div class="card" style="padding:13px 16px;background:var(--primary-soft);border-color:#bfdbfe;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <div style="display:flex;align-items:center;gap:8px;font-weight:800;font-size:0.9rem;color:var(--ink)">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:0.9rem;color:var(--ink)">
           ${svgIcon("sparkles", 17)}
           <span>فهمنا بحثك: ${esc(res.understood_label)}</span>
           ${res.inferred_domain_label ? `<span class="chip info">${esc(domainDisplayLabel(res.inferred_domain, res.inferred_domain_label))}</span>` : ""}
@@ -4009,7 +4086,7 @@
                     <span class="chip">${esc(domainDisplayLabel(s.domain, s.domain_label))}</span>
                     ${s.has_conflict ? `<span class="chip warn">${svgIcon("alert-triangle", 12)} تعارض مصادر</span>` : ""}
                   </div>
-                  <h3 style="margin:0;font-size:0.98rem;font-weight:900;color:var(--ink)">${esc(s.title)}</h3>
+                  <h3 style="margin:0;font-size:0.98rem;font-weight:700;color:var(--ink)">${esc(s.title)}</h3>
                 </div>
               </div>
               <p class="job-card-desc">${esc(s.summary || s.service)}</p>
@@ -4020,7 +4097,7 @@
               </div>
               <div class="job-card-foot" style="padding-top:10px">
                 <span class="small muted">${esc(s.source_name)}</span>
-                <span style="font-size:0.81rem;font-weight:800;color:var(--primary)">عرض الأوراق والتحقق ←</span>
+                <span style="font-size:0.81rem;font-weight:600;color:var(--primary)">عرض الأوراق والتحقق ←</span>
               </div>
             </a>`).join("")}
         </div>
@@ -4048,7 +4125,7 @@
                   ${p.hotline ? `<span class="chip teal">${svgIcon("phone", 12)} <span dir="ltr">${esc(p.hotline)}</span></span>` : ""}
                 </div>
                 <span class="small muted">${esc(p.description)}</span>
-                <span class="small" style="color:var(--primary);font-weight:800;margin-top:auto">${svgIcon("external-link", 13)} فتح البوابة الرسمية</span>
+                <span class="small" style="color:var(--primary);font-weight:600;margin-top:auto">${svgIcon("external-link", 13)} فتح البوابة الرسمية</span>
               </a>`).join("")}
           </div>` : ""}
         ${directSearches.length ? `
@@ -4129,7 +4206,7 @@
         </div>
       </section>
 
-      <div style="margin-bottom:8px;font-weight:900;font-size:0.9rem;color:var(--ink-2);display:flex;align-items:center;gap:6px">
+      <div style="margin-bottom:8px;font-weight:700;font-size:0.9rem;color:var(--ink-2);display:flex;align-items:center;gap:6px">
         ${svgIcon("sparkles", 15)} <span>أسئلة مقترحة شائعة في مصر (اضغط للإرسال فورًا):</span>
       </div>
       <div class="ai-starters-grid">${startersHtml}</div>
@@ -4147,7 +4224,7 @@
         </form>
         <div class="small muted" style="margin-top:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:0.74rem">
           <span>اضغط Enter للإرسال (أو Shift+Enter لسطر جديد) · تُحفظ المحادثة تلقائيًا أثناء تصفحك للوظائف والخدمات.</span>
-          <a href="#/docs" style="font-weight:800">الانتقال لدليل الأوراق الرسمية ←</a>
+          <a href="#/docs" style="font-weight:600">الانتقال لدليل الأوراق الرسمية ←</a>
         </div>
       </div>`;
   };
@@ -4165,7 +4242,7 @@
 
     const conflictsHtml = (svc.conflicts || []).length ? `
       <div class="conflict-box">
-        <div style="font-weight:900;display:flex;align-items:center;gap:7px">
+        <div style="font-weight:700;display:flex;align-items:center;gap:7px">
           ${svgIcon("alert-triangle", 18)}<span>تنبيه شفافية: يوجد اختلاف بين مصدرين رسميين بخصوص هذه الخدمة</span>
         </div>
         ${svc.conflicts.map((cf) => `
@@ -4177,7 +4254,7 @@
 
     const notReqHtml = (svc.not_required_documents || []).length ? `
       <div style="margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)">
-        <div style="font-weight:900;font-size:0.86rem;margin-bottom:6px;color:var(--ok)">${svgIcon("check-circle", 15)} مستندات غير مطلوبة لهذه الخدمة (توفيرًا لوقتك):</div>
+        <div style="font-weight:700;font-size:0.86rem;margin-bottom:6px;color:var(--ok)">${svgIcon("check-circle", 15)} مستندات غير مطلوبة لهذه الخدمة (توفيرًا لوقتك):</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${svc.not_required_documents.map((d) => `<span class="chip ok">${esc(d.label)}</span>`).join("")}
         </div>
@@ -4197,7 +4274,7 @@
         </div>
         ${hasAgeCond ? `
           <form class="age-checker-bar" id="service-age-check-form" data-rule-id="${esc(svc.rule_id)}">
-            <label for="service-age-input" style="font-weight:800;font-size:0.86rem">${svgIcon("target", 15)} فحص فوري لشرط السن:</label>
+            <label for="service-age-input" style="font-weight:600;font-size:0.86rem">${svgIcon("target", 15)} فحص فوري لشرط السن:</label>
             <input id="service-age-input" type="number" min="1" max="120" required placeholder="مثال: 22" />
             <button type="submit" class="btn sm">${svgIcon("check-circle", 14)} فحص الشرط والأوراق</button>
             <div id="service-age-result" style="flex:1 1 220px"></div>
@@ -4254,7 +4331,7 @@
               <span class="chip">أهمية المراجعة: ${esc(svc.risk_label)}</span>
               ${svc.source_is_official ? `<span class="chip teal">${svgIcon("shield-check", 12)} مصدر رسمي موثّق</span>` : ""}
             </div>
-            <h1 style="margin:0;font-size:1.45rem;font-weight:900">${esc(svc.title)}</h1>
+            <h1 style="margin:0;font-size:1.45rem;font-weight:700">${esc(svc.title)}</h1>
             <p style="margin:6px 0 0;color:var(--ink-2);font-size:0.93rem">${esc(svc.summary)}</p>
           </div>
         </div>
@@ -4283,7 +4360,7 @@
 
         <div class="authority-bar" style="margin-top:0">
           <div>
-            <div style="font-weight:900;font-size:0.95rem">${esc(svc.source_name)}</div>
+            <div style="font-weight:700;font-size:0.95rem">${esc(svc.source_name)}</div>
             <div class="small muted" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:3px">
               ${svc.source_authority_name ? `<span>${svgIcon("shield-check", 13)} ${esc(svc.source_authority_name)}</span>` : ""}
               ${svc.source_hotline ? `<span>${svgIcon("phone", 13)} الخط الساخن: <b dir="ltr">${esc(svc.source_hotline)}</b></span>` : ""}
@@ -4326,7 +4403,7 @@
       </section>
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-        <div style="font-weight:900;font-size:1.05rem">
+        <div style="font-weight:700;font-size:1.05rem">
           ${q ? `نتائج البحث عن «${esc(q)}» (${companies.length})` : `الشركات والمؤسسات الموثّقة (${companies.length})`}
         </div>
         ${q ? '<a class="btn ghost sm" href="#/companies">عرض كل الشركات</a>' : ""}
@@ -4365,7 +4442,7 @@
               <span class="chip">${esc(c.sector)}</span>
               <span class="chip">${svgIcon("users", 13)} ${esc(c.company_size)}</span>
             </div>
-            <h1 style="margin:0;font-size:1.52rem;font-weight:900">${esc(c.name)}</h1>
+            <h1 style="margin:0;font-size:1.52rem;font-weight:700">${esc(c.name)}</h1>
             <div class="job-meta-row" style="margin-top:6px">
               <span>${svgIcon("map-pin", 15)} ${esc(c.address || c.city)}</span>
             </div>
@@ -4393,7 +4470,7 @@
         <div class="map-split">
           <iframe class="map-frame" src="${esc(safeUrl(c.map_embed_url))}" loading="lazy" title="خريطة موقع الشركة"></iframe>
           <div class="map-info">
-            <div style="font-weight:900;font-size:1rem">${esc(c.name)}</div>
+            <div style="font-weight:700;font-size:1rem">${esc(c.name)}</div>
             <div class="small muted">${esc(c.address || c.city)}</div>
             <div class="small muted" dir="ltr" style="text-align:right">GPS: ${Number(c.lat).toFixed(4)}, ${Number(c.lng).toFixed(4)}</div>
             <a class="btn sm" style="margin-top:auto" href="${esc(safeUrl(c.google_maps_url))}" target="_blank" rel="noopener noreferrer">
@@ -4537,7 +4614,7 @@
               <span class="chip">${esc(q.skill_label)}</span>
             </div>
           </div>
-          <div style="font-weight:800;font-size:1rem">${esc(q.question)}</div>
+          <div style="font-weight:600;font-size:1rem">${esc(q.question)}</div>
           <div class="exam-options">
             ${q.options.map((opt, oi) => `
               <label class="exam-opt">
@@ -4985,7 +5062,7 @@
 
           <div class="cv-ats-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
-              <span class="small" style="font-weight:900;color:var(--ink)">تقييم التوافق مع أنظمة الفرز ATS</span>
+              <span class="small" style="font-weight:700;color:var(--ink)">تقييم التوافق مع أنظمة الفرز ATS</span>
               <span class="small muted">${generated.ats_breakdown ? `تطابق المهارات ${generated.ats_breakdown.keyword_match_pct}%` : ""}</span>
             </div>
             <div class="progress-track">
@@ -5097,7 +5174,7 @@
 
             ${(generated.recommended_keywords || []).length ? `
               <div style="margin-top:14px">
-                <div class="small muted" style="font-weight:800;margin-bottom:6px">كلمات مفتاحية مطلوبة في الوظيفة (اضغط لإضافتها فورًا للـ CV):</div>
+                <div class="small muted" style="font-weight:600;margin-bottom:6px">كلمات مفتاحية مطلوبة في الوظيفة (اضغط لإضافتها فورًا للـ CV):</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                   ${generated.recommended_keywords.map((kw) =>
                     `<button type="button" class="skill-toggle" data-action="cv-add-kw" data-kw="${esc(kw)}">${svgIcon("plus", 13)} ${esc(kw)}</button>`
@@ -5322,7 +5399,7 @@
         <div class="auth-shell">
           <div class="auth-card" style="text-align:center">
             <span class="ico-badge teal" style="width:58px;height:58px;margin:0 auto 12px">${svgIcon("building", 28)}</span>
-            <h1 style="margin:0 0 8px;font-size:1.42rem;font-weight:900">بوابة مسؤولي التوظيف والشركات</h1>
+            <h1 style="margin:0 0 8px;font-size:1.42rem;font-weight:700">بوابة مسؤولي التوظيف والشركات</h1>
             <p class="muted" style="max-width:520px;margin:0 auto 20px">
               ${isSeeker
                 ? "أنت مسجّل حاليًا بحساب باحث عن عمل. لنشر الوظائف وتعديلها وإدارة المتقدمين وتحديد مواعيد المقابلات، سجّل الدخول بحساب مسؤول توظيف أو جرّب حساب Paymob التجريبي فورًا."
@@ -5431,12 +5508,12 @@
       const atsToolbar = `
         <div class="ats-toolbar">
           <div class="ats-filter-group">
-            <label for="ats-job-filter" class="small muted" style="font-weight:800">الوظيفة:</label>
+            <label for="ats-job-filter" class="small muted" style="font-weight:600">الوظيفة:</label>
             <select id="ats-job-filter" class="ats-select">
               <option value="">كل وظائفي (${rs.total_applicants || 0})</option>
               ${myJobs.map((mj) => `<option value="${esc(mj.id)}" ${filterJobId === mj.id ? "selected" : ""}>${esc(mj.title)} (${mj.applicants_count || 0})</option>`).join("")}
             </select>
-            <label for="ats-status-filter" class="small muted" style="font-weight:800">الحالة:</label>
+            <label for="ats-status-filter" class="small muted" style="font-weight:600">الحالة:</label>
             <select id="ats-status-filter" class="ats-select">
               <option value="" ${!filterStatus ? "selected" : ""}>كل الحالات</option>
               <option value="submitted" ${filterStatus === "submitted" ? "selected" : ""}>تم التقديم</option>
@@ -5511,7 +5588,7 @@
                 ${a.note ? `<p class="small" style="margin:0 0 10px"><b>رسالة المتقدم:</b> ${esc(a.note)}</p>` : ""}
                 ${(a.cert_codes || []).length ? `
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
-                    <span class="small muted" style="font-weight:800">شهادات QR المرفقة:</span>
+                    <span class="small muted" style="font-weight:600">شهادات QR المرفقة:</span>
                     ${a.cert_codes.map((cc) => `<a class="chip ok" href="#/verify/${encodeURIComponent(cc)}">${svgIcon("qr", 13)} ${esc(cc)}</a>`).join("")}
                   </div>` : ""}
 
@@ -5727,7 +5804,7 @@
         <div class="auth-shell">
           <div class="auth-card" style="text-align:center">
             <span class="ico-badge" style="width:56px;height:56px;margin:0 auto 12px">${svgIcon("user", 26)}</span>
-            <h1 style="margin:0 0 8px;font-size:1.4rem;font-weight:900">سجّل الدخول لإدارة ملفك المهني</h1>
+            <h1 style="margin:0 0 8px;font-size:1.4rem;font-weight:700">سجّل الدخول لإدارة ملفك المهني</h1>
             <p class="muted" style="margin:0 0 18px">احفظ مهاراتك، مؤهلك الدراسي، مفضلتك، وتقدم كورساتك في حساب محمي بكلمة مرور.</p>
             <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
               <a class="btn" href="#/auth?mode=login">${svgIcon("log-in", 16)} تسجيل الدخول</a>
@@ -5851,29 +5928,39 @@
     const p = state.profile;
     $("#modal-root").innerHTML = `
       <div class="modal-back" data-modal-backdrop="1">
-        <div class="modal">
-          <h3>التقديم السريع على الوظيفة</h3>
-          <p class="small muted" style="margin:0 0 14px">${esc(jobTitle)}${p ? " — تم تعبئة بياناتك المسجلة وإرفاق شهادات الـ QR تلقائيًا." : ""}</p>
-          <form id="quick-job-apply-form" data-job-id="${esc(jobId)}">
-            <div class="form-grid">
-              <div class="field full">
-                <label>الاسم الكامل *</label>
-                <input name="applicant_name" required minlength="2" value="${esc(p ? p.full_name : "")}" placeholder="اكتب اسمك" />
-              </div>
-              <div class="field">
-                <label>البريد الإلكتروني</label>
-                <input name="applicant_email" type="email" dir="ltr" value="${esc(p ? p.email : "")}" />
-              </div>
-              <div class="field">
-                <label>رقم الهاتف</label>
-                <input name="applicant_phone" dir="ltr" value="${esc(p ? p.phone : "")}" />
-              </div>
-              <div class="field full">
-                <label>رسالة سريعة لمسؤول التوظيف (اختياري)</label>
-                <textarea name="note" placeholder="مثال: أنهيت المسار العملي على المنصة وأرفقت شهادة الـ QR وجاهز للمقابلة…"></textarea>
+        <div class="modal modal-pro">
+          <div class="modal-head">
+            <div class="modal-head-title">
+              <span class="ico-badge sm ok">${svgIcon("send", 17)}</span>
+              <div>
+                <h3>التقديم السريع على الوظيفة</h3>
+                <div class="modal-sub">${esc(jobTitle)}${p ? " · تُرفق بياناتك وشهادات QR تلقائيًا" : ""}</div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:16px">
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+          <form id="quick-job-apply-form" data-job-id="${esc(jobId)}">
+            <div class="modal-body">
+              <div class="form-grid">
+                <div class="field full">
+                  <label>الاسم الكامل *</label>
+                  <input name="applicant_name" required minlength="2" value="${esc(p ? p.full_name : "")}" placeholder="اكتب اسمك" />
+                </div>
+                <div class="field">
+                  <label>البريد الإلكتروني</label>
+                  <input name="applicant_email" type="email" dir="ltr" value="${esc(p ? p.email : "")}" />
+                </div>
+                <div class="field">
+                  <label>رقم الهاتف</label>
+                  <input name="applicant_phone" dir="ltr" value="${esc(p ? p.phone : "")}" />
+                </div>
+                <div class="field full">
+                  <label>رسالة سريعة لمسؤول التوظيف (اختياري)</label>
+                  <textarea name="note" placeholder="مثال: أنهيت المسار العملي على المنصة وأرفقت شهادة الـ QR وجاهز للمقابلة…"></textarea>
+                </div>
+              </div>
+            </div>
+            <div class="modal-foot">
               <button class="btn ok" type="submit">${svgIcon("send", 15)} إرسال الطلب الآن</button>
               <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
             </div>
@@ -5922,47 +6009,57 @@
     if (!job) return;
     $("#modal-root").innerHTML = `
       <div class="modal-back" data-modal-backdrop="1">
-        <div class="modal">
-          <h3>تعديل تفاصيل الوظيفة</h3>
-          <p class="small muted" style="margin:0 0 14px">${esc(job.id)} · ${esc(job.company_name)}</p>
-          <form id="recruiter-edit-job-form" data-job-id="${esc(job.id)}">
-            <div class="form-grid">
-              <div class="field full">
-                <label>المسمى الوظيفي *</label>
-                <input name="title" required minlength="3" value="${esc(job.title)}" />
-              </div>
-              <div class="field">
-                <label>الراتب / ميزة التدريب</label>
-                <input name="salary_range" value="${esc(job.salary_range || "")}" />
-              </div>
-              <div class="field">
-                <label>نظام العمل</label>
-                <select name="work_mode">
-                  <option value="hybrid" ${job.work_mode === "hybrid" ? "selected" : ""}>هجين (أونلاين + مقر)</option>
-                  <option value="remote" ${job.work_mode === "remote" ? "selected" : ""}>شغل أونلاين بالكامل</option>
-                  <option value="onsite" ${job.work_mode === "onsite" ? "selected" : ""}>حضوري بالمقر</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>المدينة</label>
-                <input name="city" value="${esc(job.city || "")}" />
-              </div>
-              <div class="field">
-                <label>العنوان التفصيلي</label>
-                <input name="address" value="${esc(job.address || "")}" />
-              </div>
-              <div class="field full">
-                <label>وصف الوظيفة</label>
-                <textarea name="description">${esc(job.description || "")}</textarea>
-              </div>
-              <div class="field full">
-                <label class="switch-row">
-                  <input type="checkbox" name="is_active" ${job.is_active ? "checked" : ""} />
-                  <span>الوظيفة نشطة ومتاحة لاستقبال المتقدمين</span>
-                </label>
+        <div class="modal modal-pro">
+          <div class="modal-head">
+            <div class="modal-head-title">
+              <span class="ico-badge sm">${svgIcon("edit", 17)}</span>
+              <div>
+                <h3>تعديل تفاصيل الوظيفة</h3>
+                <div class="modal-sub">${esc(job.id)} · ${esc(job.company_name)}</div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-top:16px">
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+          <form id="recruiter-edit-job-form" data-job-id="${esc(job.id)}">
+            <div class="modal-body">
+              <div class="form-grid">
+                <div class="field full">
+                  <label>المسمى الوظيفي *</label>
+                  <input name="title" required minlength="3" value="${esc(job.title)}" />
+                </div>
+                <div class="field">
+                  <label>الراتب / ميزة التدريب</label>
+                  <input name="salary_range" value="${esc(job.salary_range || "")}" />
+                </div>
+                <div class="field">
+                  <label>نظام العمل</label>
+                  <select name="work_mode">
+                    <option value="hybrid" ${job.work_mode === "hybrid" ? "selected" : ""}>هجين (أونلاين + مقر)</option>
+                    <option value="remote" ${job.work_mode === "remote" ? "selected" : ""}>شغل أونلاين بالكامل</option>
+                    <option value="onsite" ${job.work_mode === "onsite" ? "selected" : ""}>حضوري بالمقر</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>المدينة</label>
+                  <input name="city" value="${esc(job.city || "")}" />
+                </div>
+                <div class="field">
+                  <label>العنوان التفصيلي</label>
+                  <input name="address" value="${esc(job.address || "")}" />
+                </div>
+                <div class="field full">
+                  <label>وصف الوظيفة</label>
+                  <textarea name="description">${esc(job.description || "")}</textarea>
+                </div>
+                <div class="field full">
+                  <label class="switch-row">
+                    <input type="checkbox" name="is_active" ${job.is_active ? "checked" : ""} />
+                    <span>الوظيفة نشطة ومتاحة لاستقبال المتقدمين</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="modal-foot">
               <button class="btn ok" type="submit">${svgIcon("check-circle", 15)} حفظ التعديلات</button>
               <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
             </div>
@@ -6123,7 +6220,7 @@
                 ${svgIcon("trash", 12)} حذف
               </button>
             </div>
-            <div style="font-weight:800;font-size:0.9rem">${esc(q.question)}</div>
+            <div style="font-weight:600;font-size:0.9rem">${esc(q.question)}</div>
             <div class="custom-q-opts">
               ${(q.options || []).map((opt, oi) => `
                 <div class="custom-q-opt ${oi === q.correct_idx ? "correct" : ""}">
