@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+data/ai_config.json
+data/*.db
+data/*.db-*
+tests/
+demo/
+docs/
+START-RULE-BRIDGE.bat
+winstart.py

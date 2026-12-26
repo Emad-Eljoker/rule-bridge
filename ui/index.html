@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="RULE BRIDGE 4.1 — بوابة التوظيف والشركات الموثّقة والأوراق الرسمية والمستشار الذكي AI والكورسات المدمجة واختبارات الـ QR في مصر" />
+  <title>RULE BRIDGE 4.1 — بوابة التوظيف والأوراق الرسمية والمستشار الذكي AI</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RULE BRIDGE" />
+  <link rel="stylesheet" href="styles.css?v=4.1.1" />
+</head>
+<body>
+  <div class="shell">
+    <!-- الشريط العلوي الاحترافي الموحّد -->
+    <header class="site-header no-print">
+      <div class="header-inner">
+        <a class="brand" href="#/dashboard">
+          <div class="brand-mark">RB</div>
+          <div class="brand-text">
+            <b>RULE BRIDGE</b>
+            <span>التوظيف والأوراق الرسمية</span>
+          </div>
+        </a>
+
+        <nav class="top-nav" id="nav-desktop" aria-label="التنقل الرئيسي"></nav>
+
+        <div class="header-tools">
+          <div class="a11y-group" title="أدوات إتاحة الوصول لذوي الهمم">
+            <button type="button" class="tool-btn" id="btn-font-scale" data-action="toggle-font" aria-label="تكبير الخط">أ+</button>
+            <button type="button" class="tool-btn" id="btn-contrast" data-action="toggle-contrast" aria-label="تباين عالٍ">تباين</button>
+          </div>
+
+          <!-- جرس الإشعارات المباشر (يظهر بعد تسجيل الدخول) -->
+          <div class="notif-anchor" id="header-notif-anchor" style="display:none">
+            <button type="button" class="icon-tool-btn" id="btn-notif-bell" data-action="toggle-notif" aria-label="الإشعارات" aria-expanded="false"></button>
+            <div class="notif-popover" id="notif-popover" hidden></div>
+          </div>
+
+          <!-- زر الحساب / الدخول والتسجيل -->
+          <div class="account-tools" id="header-account-area"></div>
+        </div>
+      </div>
+
+      <!-- تنقل الموبايل -->
+      <nav class="mobile-strip" id="nav-mobile" aria-label="التنقل على الهاتف"></nav>
+    </header>
+
+    <main class="page-wrap" id="view">
+      <div class="loading"><div class="spinner"></div>جارٍ تحميل المنصة…</div>
+    </main>
+
+    <footer class="site-footer no-print">
+      <div class="footer-inner">
+        <div>
+          <b>RULE BRIDGE 4.1</b> — بوابة التوظيف والأوراق الرسمية والمستشار الذكي AI والشركات الموثّقة · مدرسة الأورمان حاسبات بالمعادي · إدارة م. خالد سعد · إشراف م. عماد ناجي
+        </div>
+        <div class="footer-status-group">
+          <div class="footer-status" id="ai-footer-status"></div>
+          <div class="footer-status" id="api-status">جارٍ الاتصال بالخادم…</div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <a id="ai-fab" class="ai-fab no-print" href="#/ai" aria-label="المستشار الذكي AI"></a>
+  <div class="toast-wrap no-print" id="toast-wrap" aria-live="polite"></div>
+  <div id="modal-root" class="no-print"></div>
+
+  <script src="app.js?v=4.1.1"></script>
+</body>
+</html>
