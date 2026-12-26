@@ -20,10 +20,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base
 
-# مسار قاعدة البيانات الافتراضي: مجلد data جوه المشروع.
-# على ويندوز المسار ده بيشتغل عادي لأننا بنستخدم pathlib.
+# مسار قاعدة البيانات الافتراضي: مجلد data محليًا، أو /tmp على Vercel في حال عدم ضبط Neon بعد
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path("/tmp/rulebridge_data") if os.environ.get("VERCEL") else (BASE_DIR / "data")
 
 DEFAULT_SQLITE_URL = f"sqlite:///{(DATA_DIR / 'rulebridge.db').as_posix()}"
 

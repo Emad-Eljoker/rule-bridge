@@ -600,18 +600,18 @@ def get_ai_status(check_ollama: bool = True, notice: str = "") -> Dict[str, Any]
         "ollama_models": ollama_models,
         "allowed_gemini_models": list(ALLOWED_GEMINI_MODELS),
         "openai_presets": list(OPENAI_PRESETS),
-        "config_managed_by_server": bool(sources["gemini"] == "env" or sources["openai"] == "env"),
-        "can_edit_config": bool((os.environ.get("RULEBRIDGE_AI_LOCKED") or "").strip() != "1"),
+        "config_managed_by_server": bool(sources["gemini"] == "env" or sources["openai"] == "env" or os.environ.get("VERCEL")),
+        "can_edit_config": bool((os.environ.get("RULEBRIDGE_AI_LOCKED") or "").strip() != "1" and not os.environ.get("VERCEL")),
         "notice": strip_emojis(notice),
     }
 
 
 def update_ai_config(data: Dict[str, Any]) -> Dict[str, Any]:
     """يحدث ويحفظ إعدادات الذكاء الاصطناعي بعد التحقق الأمني وتطبيع الموديلات."""
-    if (os.environ.get("RULEBRIDGE_AI_LOCKED") or "").strip() == "1":
+    if (os.environ.get("RULEBRIDGE_AI_LOCKED") or "").strip() == "1" or os.environ.get("VERCEL"):
         raise HTTPException(
             status_code=403,
-            detail="إعدادات محرك الذكاء الاصطناعي مقفولة من الخادم في وضع الإنتاج (RULEBRIDGE_AI_LOCKED=1).",
+            detail="إعدادات محرك الذكاء الاصطناعي مُدارة ومقفولة من الخادم في وضع الإنتاج.",
         )
     cfg = _load_saved_config()
     notices: List[str] = []

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -35,16 +36,32 @@ DESCRIPTION = """
 """
 
 
+_BOOTSTRAP_LOCK = threading.Lock()
+_BOOTSTRAPPED = False
+
+
+def ensure_app_bootstrapped() -> None:
+    """تهيئة آمنة مرة واحدة فقط للخادم (تعمل سواء في Uvicorn الدائم أو Vercel Serverless)."""
+    global _BOOTSTRAPPED
+    if _BOOTSTRAPPED:
+        return
+    with _BOOTSTRAP_LOCK:
+        if _BOOTSTRAPPED:
+            return
+        init_db()
+        with SessionLocal() as db:
+            if os.environ.get("RULEBRIDGE_AUTO_SEED") == "1" or os.environ.get("VERCEL"):
+                ensure_seeded_rules(db)
+            ensure_demo_accounts(db)
+            ensure_seeded_jobs(db)
+            ensure_seeded_companies(db)
+        _BOOTSTRAPPED = True
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """بننشئ الجداول ونرقّي SQLite ونحمّل الحسابات التجريبية والوظائف والشركات الموثّقة أول ما السيرفر يقوم."""
-    init_db()
-    with SessionLocal() as db:
-        if os.environ.get("RULEBRIDGE_AUTO_SEED") == "1":
-            ensure_seeded_rules(db)
-        ensure_demo_accounts(db)
-        ensure_seeded_jobs(db)
-        ensure_seeded_companies(db)
+    ensure_app_bootstrapped()
     yield
 
 
@@ -77,6 +94,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _ensure_serverless_bootstrap(request: Request, call_next):
+    if not _BOOTSTRAPPED:
+        ensure_app_bootstrapped()
+    return await call_next(request)
 
 # أولًا: كل مسارات الـ API (/api/*) والتوثيق (/docs, /openapi.json)
 app.include_router(router)
