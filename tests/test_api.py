@@ -2272,3 +2272,63 @@ def test_v42_rbac_mandatory_auth_gate_and_admin_command_center(monkeypatch):
         json={"candidate_name": "كريم", "answers": {"fe_html_1": 0}},
     ).json()
     assert client.get(f"/api/certificates/{ex_res['cert_code']}").status_code == 200
+
+
+def test_v44_our_team_id_cards_real_qr_and_admin_crud(monkeypatch):
+    # صفحة Our Team وملفات الأعضاء متاحة للعامة بدون تسجيل دخول لتمكين مسح الـ QR من الكارنيه المطبوع
+    monkeypatch.setenv("RULEBRIDGE_REQUIRE_AUTH", "1")
+    team_res = client.get("/api/team", params={"origin": "https://rule-bridge.vercel.app"})
+    assert team_res.status_code == 200
+    body = team_res.json()
+    assert body["count"] >= 5
+    slugs = {m["slug"] for m in body["members"]}
+    assert {"emad-nagy", "shaza-mohamed", "retaj-eid", "jannat-mohamed", "malak-hamada"}.issubset(slugs)
+
+    # فحص ملف عضو واحد ورمز QR الحقيقي (Vector SVG قابل للمسح + مسار التحويل القصير /team/{slug})
+    emad = client.get("/api/team/emad-nagy", params={"origin": "https://rule-bridge.vercel.app"}).json()
+    assert emad["name_en"] == "ENG. EMAD NAGY"
+    assert emad["name_ar"] == "م. عماد ناجي"
+    assert emad["profile_url"] == "https://rule-bridge.vercel.app/team/emad-nagy"
+    assert "<svg" in emad["qr_svg"] and "viewBox=" in emad["qr_svg"]
+    assert len(emad["skills"]) == 4
+
+    redir = client.get("/team/shaza-mohamed")
+    assert redir.status_code == 200
+    assert "/#/team/shaza-mohamed" in redir.text
+
+    # التأكد أن ملفات الصور والقالب داخل /team/*.jpg تُقدّم كصور JPEG فعلية وليست HTML!
+    tpl_resp = client.get("/team/id-template.jpg")
+    assert tpl_resp.status_code == 200
+    assert "image/jpeg" in tpl_resp.headers.get("content-type", "")
+    emad_img = client.get("/team/emad-nagy.jpg")
+    assert emad_img.status_code == 200
+    assert "image/jpeg" in emad_img.headers.get("content-type", "")
+
+    # غير الأدمن ممنوع من تعديل فريق العمل (401 للزائر / 403 لغير الأدمن)
+    assert client.post("/api/admin/team", json={
+        "name_en": "TEST USER", "name_ar": "مستخدم", "title_en": "Dev", "title_ar": "مطور"
+    }).status_code == 401
+
+    adm_tok = client.post(
+        "/api/auth/login",
+        json={"email": "admin@rulebridge.eg", "password": "Admin@RuleBridge2026"},
+    ).json()["token"]
+    a_hdr = {"Authorization": f"Bearer {adm_tok}"}
+
+    created = client.post(
+        "/api/admin/team",
+        headers=a_hdr,
+        json={
+            "slug": "khaled-saad-qa",
+            "name_en": "ENG. KHALED SAAD",
+            "name_ar": "م. خالد سعد",
+            "title_en": "School Director",
+            "title_ar": "إدارة المدرسة والمشرف العام",
+            "project_role": "الإشراف العام ودعم طلاب مدرسة الأورمان حاسبات بالمعادي.",
+            "skills": ["Leadership", "Education", "Mentorship", "Strategy"],
+            "sort_order": 99,
+        },
+    )
+    assert created.status_code == 200
+    assert created.json()["slug"] == "khaled-saad-qa"
+    assert client.delete("/api/admin/team/khaled-saad-qa", headers=a_hdr).status_code == 200

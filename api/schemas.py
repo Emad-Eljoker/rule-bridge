@@ -764,3 +764,19 @@ class AdminUserCreateIn(BaseModel):
         if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
             raise ValueError("يرجى إدخال بريد إلكتروني صحيح")
         return cleaned
+
+
+class TeamMemberUpsertIn(BaseModel):
+    slug: Optional[str] = Field(default=None, max_length=48)
+    member_code: Optional[str] = Field(default=None, max_length=24)
+    name_en: str = Field(min_length=2, max_length=120)
+    name_ar: str = Field(min_length=2, max_length=120)
+    title_en: str = Field(min_length=2, max_length=120)
+    title_ar: str = Field(min_length=2, max_length=120)
+    department: str = Field(default="Easy Way Development Team", max_length=140)
+    project_role: str = Field(default="", max_length=1500)
+    highlights: Optional[List[str]] = Field(default=None)
+    skills: Optional[List[str]] = Field(default=None)
+    photo_url: Optional[str] = Field(default=None)
+    sort_order: int = Field(default=10, ge=1, le=999)
+    is_active: bool = True

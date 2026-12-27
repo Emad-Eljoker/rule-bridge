@@ -9,9 +9,9 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 try:
@@ -32,6 +32,7 @@ from .services.auth_service import ensure_demo_accounts
 from .services.enterprise import ensure_seeded_companies
 from .services.jobs import ensure_seeded_jobs
 from .services.rules import ensure_seeded_rules
+from .services.team import ensure_seeded_team
 
 DESCRIPTION = """
 **RULE BRIDGE 4.1** أول منصة مصرية متكاملة تجمع محرك الذكاء الاصطناعي الهجين (Gemini Interactions + Deep Egyptian RAG)،
@@ -59,6 +60,7 @@ def ensure_app_bootstrapped() -> None:
                 ensure_demo_accounts,
                 ensure_seeded_jobs,
                 ensure_seeded_companies,
+                ensure_seeded_team,
             ):
                 if fn is None:
                     continue
@@ -127,6 +129,9 @@ def _is_public_api_request(request: Request) -> bool:
     # التحقق العام من شهادة QR واحدة بالكود فقط (لمسؤولي التوظيف عند مسح كود الـ QR المطبوع)
     if request.method == "GET" and path.startswith("/api/certificates/") and len(path) > len("/api/certificates/"):
         return True
+    # صفحة Our Team وملفات أعضاء الفريق متاحة للعامة لتمكين مسح QR من الكارنيه المطبوع فورًا
+    if request.method == "GET" and (path == "/api/team" or path.startswith("/api/team/")):
+        return True
     return False
 
 
@@ -176,6 +181,43 @@ def qr_verify_redirect(cert_code: str):
             "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center}"
             "a{color:#7dd3fc;font-weight:700}</style></head><body>"
             f"<div><h2>جارٍ فتح شهادة التحقق الموثّقة ({code_disp})…</h2>"
+            f"<p><a href='{escaped}'>اضغط هنا إذا لم يتم التحويل تلقائيًا</a></p></div>"
+            f"<script>window.location.replace({target!r});</script>"
+            "</body></html>"
+        ),
+        status_code=200,
+    )
+
+
+# رابط قصير نظيف لكروت الهوية (/team/emad-nagy) -> يحوّل فورًا لملف العضو العام عند مسح QR الكارنيه
+@app.get("/team/{slug}", include_in_schema=False)
+def team_qr_redirect(slug: str):
+    # تقديم صور الفريق والقالب الرسمي (team/*.jpg / *.png) مباشرة كملفات ثابتة بدون تحويل
+    if "." in (slug or ""):
+        team_root = (UI_DIR / "team").resolve()
+        candidate = (team_root / Path(slug).name).resolve()
+        try:
+            candidate.relative_to(team_root)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Not Found")
+        if candidate.is_file():
+            return FileResponse(str(candidate))
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    safe_slug = _re.sub(r"[^A-Za-z0-9_-]", "", (slug or "").strip().lower())[:48]
+    target = f"/#/team/{safe_slug}" if safe_slug else "/#/team"
+    escaped = _html.escape(target, quote=True)
+    slug_disp = _html.escape(safe_slug or "Our Team")
+    return HTMLResponse(
+        content=(
+            "<!DOCTYPE html><html lang='ar' dir='rtl'><head>"
+            "<meta charset='utf-8'/>"
+            f"<title>Easy Way Development Team — {slug_disp}</title>"
+            f"<meta http-equiv='refresh' content='0;url={escaped}'/>"
+            "<style>body{font-family:system-ui,sans-serif;background:#0b132b;color:#fff;"
+            "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center}"
+            "a{color:#7dd3fc;font-weight:700}</style></head><body>"
+            f"<div><h2>جارٍ فتح بطاقة عضو فريق Easy Way ({slug_disp})…</h2>"
             f"<p><a href='{escaped}'>اضغط هنا إذا لم يتم التحويل تلقائيًا</a></p></div>"
             f"<script>window.location.replace({target!r});</script>"
             "</body></html>"

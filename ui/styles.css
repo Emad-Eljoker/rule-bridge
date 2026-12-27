@@ -4149,6 +4149,477 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
   font-weight: 700;
 }
 
+/* --------------------------------------------------------------- صفحة Our Team وكروت الهوية الرسمية (Easy Way ID Card + Print PDF) */
+
+.hero-box.team-hero {
+  background:
+    radial-gradient(circle at 12% 18%, rgba(56, 189, 248, 0.25), transparent 44%),
+    radial-gradient(circle at 86% 80%, rgba(37, 99, 235, 0.24), transparent 45%),
+    linear-gradient(135deg, #061838 0%, #0d366f 54%, #0284c7 100%);
+}
+
+.team-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.team-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.team-card:hover {
+  transform: translateY(-3px);
+  border-color: #93c5fd;
+  box-shadow: var(--shadow-md);
+}
+.team-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.team-card-avatar {
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid #2563eb;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18);
+  display: block;
+  background: var(--surface-2);
+}
+.team-card-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+}
+.team-card-name-en {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+  text-align: right;
+}
+.team-card-name-en:hover { color: var(--primary); text-decoration: none; }
+.team-card-name-ar {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--primary);
+  margin-top: 2px;
+}
+.team-card-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #eff6ff 100%);
+  border: 1px solid #dbeafe;
+}
+.team-title-en-pill {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #072146;
+  text-align: right;
+}
+.team-title-ar-txt {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0369a1;
+}
+.team-card-bio {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  line-height: 1.62;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.team-card-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.team-card-qr {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 58px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid var(--line-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.team-card-qr svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+.team-card-btns {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* صفحة عضو الفريق الفردية (#/team/{slug}) */
+.team-detail-layout {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 390px);
+  align-items: start;
+}
+.team-profile-card {
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.team-profile-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.team-profile-avatar {
+  width: 106px;
+  height: 106px;
+  flex: 0 0 106px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 4px solid #2563eb;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.2);
+}
+.team-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+}
+.team-school-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid #dbeafe;
+  padding: 4px 11px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+}
+.team-member-en {
+  margin: 0;
+  font-size: 1.48rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: right;
+  line-height: 1.2;
+}
+.team-member-ar {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin: 4px 0 10px;
+}
+.team-role-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.team-section-block h2 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.team-role-desc {
+  margin: 0;
+  font-size: 0.93rem;
+  color: var(--ink-2);
+  line-height: 1.78;
+}
+.team-highlights-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 9px;
+}
+.team-highlights-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 0.87rem;
+  color: var(--ink-2);
+}
+.team-highlights-list li svg {
+  color: var(--ok);
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+.team-verify-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f8fbff 0%, #f0f9ff 100%);
+  border: 1px solid #bfdbfe;
+}
+.team-verify-qr {
+  width: 78px;
+  height: 78px;
+  flex: 0 0 78px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+}
+.team-verify-qr svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+.team-verify-url {
+  margin-top: 5px;
+  font-size: 0.78rem;
+  color: var(--primary);
+  word-break: break-all;
+  text-align: right;
+}
+
+/* بطاقة الهوية الدقيقة على القالب الرسمي (Pixel-Exact Master Template + cqw Scaling) */
+.id-studio-card {
+  position: sticky;
+  top: 78px;
+  padding: 18px;
+}
+.id-print-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.id-crop-frame {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+}
+.crop-mark {
+  display: none;
+}
+.id-a4-caption {
+  display: none;
+}
+.id-card-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 42px rgba(7, 33, 70, 0.22);
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  container-type: inline-size;
+  user-select: none;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.id-card-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.id-card-photo {
+  position: absolute;
+  left: 3.35%;
+  top: 44.15%;
+  width: 36.1%;
+  height: 24.07%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #e2e8f0;
+  z-index: 2;
+}
+.id-card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+  display: block;
+}
+.id-card-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1.4rem;
+}
+.id-card-name-box {
+  position: absolute;
+  left: 41.2%;
+  right: 4.2%;
+  top: 47.46%;
+  height: 9.96%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 2.2%;
+  gap: 0.45cqw;
+}
+.id-card-name-en {
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 4.65cqw;
+  font-weight: 700;
+  line-height: 1.08;
+  color: #ffffff;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.id-card-name-en.is-compact {
+  font-size: 3.95cqw;
+}
+.id-card-name-ar {
+  font-family: "IBM Plex Sans Arabic", "Cairo", sans-serif;
+  font-size: 4.9cqw;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #e0f2fe;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.id-card-role-en {
+  position: absolute;
+  left: 42.4%;
+  width: 40.6%;
+  top: 58.66%;
+  height: 5.08%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 1.4%;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 3.45cqw;
+  font-weight: 700;
+  color: #062147;
+  line-height: 1.08;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.id-card-role-en.is-compact {
+  font-size: 2.85cqw;
+}
+.id-card-role-ar {
+  position: absolute;
+  left: 41.2%;
+  right: 4.4%;
+  top: 63.85%;
+  height: 3.95%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-family: "IBM Plex Sans Arabic", "Cairo", sans-serif;
+  font-size: 3.7cqw;
+  font-weight: 700;
+  color: #062147;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.id-card-skills-row {
+  position: absolute;
+  left: 4.4%;
+  right: 4.4%;
+  top: 77.45%;
+  height: 4.7%;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 3.4%;
+  text-align: center;
+}
+.id-card-skill-lbl {
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 2.2cqw;
+  font-weight: 700;
+  color: #062147;
+  line-height: 1.15;
+  padding: 0 2%;
+  word-break: break-word;
+}
+.id-card-qr {
+  position: absolute;
+  left: 6.35%;
+  top: 85.05%;
+  width: 18.55%;
+  height: 12.37%;
+  z-index: 3;
+  background: #ffffff;
+  border-radius: 5.5%;
+  padding: 0.45%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.id-card-qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  shape-rendering: crispEdges;
+}
+.id-print-actions {
+  display: grid;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.id-batch-sheet {
+  display: none;
+}
+
 /* --------------------------------------------------------------- التجاوب + الطباعة PDF */
 
 @media (max-width: 1380px) {
@@ -4163,7 +4634,9 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
 @media (max-width: 1180px) {
   .top-nav { display: none; }
   .mobile-strip { display: flex; }
-  .studio-layout, .cv-layout, .map-split, .dash-command-row { grid-template-columns: 1fr; }
+  .studio-layout, .cv-layout, .map-split, .dash-command-row, .team-detail-layout { grid-template-columns: 1fr; }
+  .id-studio-card { position: static; }
+  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .domains-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -4183,7 +4656,7 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
 @media (max-width: 760px) {
   .jobs-grid, .cols-2, .cols-3, .cols-4, .form-grid, .role-cards, .demo-login-grid, .chart-donut-split,
   .domains-grid, .companies-grid, .portal-grid, .onboarding-preview-grid, .eco-strip, .eco-strip.eco-3,
-  .custom-q-opts, .ai-cases-grid, .ai-related-grid, .ai-starters-grid, .admin-kpi-grid {
+  .custom-q-opts, .ai-cases-grid, .ai-related-grid, .ai-starters-grid, .admin-kpi-grid, .team-grid {
     grid-template-columns: 1fr;
   }
   .pipeline-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -4263,5 +4736,122 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
   }
   body.print-cert-only .cert-review-sheet {
     display: none !important;
+  }
+
+  /* طباعة كارت ID بمقاس الكارنيه القياسي CR80 (54mm × 86mm) للطباعة على PVC أو للمكتبة */
+  body.print-id-cr80 .team-detail-layout {
+    display: block !important;
+  }
+  body.print-id-cr80 .id-studio-card {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+  body.print-id-cr80 .id-crop-frame {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    height: 86mm !important;
+    margin: 0 !important;
+  }
+  body.print-id-cr80 .id-card-canvas {
+    width: 54mm !important;
+    height: 86mm !important;
+    aspect-ratio: auto !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* طباعة كارت ID واحد على ورقة A4 في المنتصف بالمقاس الحقيقي (54mm × 86mm) مع علامات قص للمكتبة */
+  body.print-id-a4 .team-detail-layout {
+    display: block !important;
+  }
+  body.print-id-a4 .id-studio-card {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+  body.print-id-a4 .id-print-sheet {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    padding-top: 28mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+  }
+  body.print-id-a4 .id-crop-frame {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    height: 86mm !important;
+    position: relative !important;
+  }
+  body.print-id-a4 .id-card-canvas {
+    width: 54mm !important;
+    height: 86mm !important;
+    aspect-ratio: auto !important;
+    border: 0.25mm solid #94a3b8 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  body.print-id-a4 .crop-mark,
+  body.print-id-batch .crop-mark {
+    display: block !important;
+    position: absolute !important;
+    width: 5mm !important;
+    height: 5mm !important;
+    pointer-events: none !important;
+  }
+  body.print-id-a4 .crop-mark.tl, body.print-id-batch .crop-mark.tl { top: -3mm; left: -3mm; border-top: 0.35mm solid #0f172a; border-left: 0.35mm solid #0f172a; }
+  body.print-id-a4 .crop-mark.tr, body.print-id-batch .crop-mark.tr { top: -3mm; right: -3mm; border-top: 0.35mm solid #0f172a; border-right: 0.35mm solid #0f172a; }
+  body.print-id-a4 .crop-mark.bl, body.print-id-batch .crop-mark.bl { bottom: -3mm; left: -3mm; border-bottom: 0.35mm solid #0f172a; border-left: 0.35mm solid #0f172a; }
+  body.print-id-a4 .crop-mark.br, body.print-id-batch .crop-mark.br { bottom: -3mm; right: -3mm; border-bottom: 0.35mm solid #0f172a; border-right: 0.35mm solid #0f172a; }
+  body.print-id-a4 .id-a4-caption {
+    display: block !important;
+    margin-top: 9mm !important;
+    font-size: 9pt !important;
+    color: #475569 !important;
+    text-align: center !important;
+  }
+
+  /* طباعة كل كروت الفريق دفعة واحدة على ورقة A4 بمقاس 54×86mm الحقيقي مع علامات القص */
+  body.print-id-batch .id-batch-sheet {
+    display: block !important;
+    width: 210mm !important;
+    padding: 12mm 10mm !important;
+    background: #ffffff !important;
+  }
+  body.print-id-batch .id-batch-head {
+    text-align: center !important;
+    font-size: 10pt !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    margin-bottom: 10mm !important;
+  }
+  body.print-id-batch .id-batch-grid {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 11mm 10mm !important;
+  }
+  body.print-id-batch .id-crop-frame.is-batch {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    height: 86mm !important;
+    position: relative !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  body.print-id-batch .id-card-canvas.id-card-batch {
+    width: 54mm !important;
+    height: 86mm !important;
+    aspect-ratio: auto !important;
+    border: 0.25mm solid #94a3b8 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
   }
 }

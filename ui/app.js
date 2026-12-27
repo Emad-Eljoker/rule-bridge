@@ -430,6 +430,7 @@
     { path: "exams", label: "الاختبارات وQR", icon: "award" },
     { path: "cv", label: "الـ CV", icon: "file-text" },
     { path: "recruiter", label: "للشركات", icon: "building" },
+    { path: "team", label: "Our Team", icon: "users" },
   ];
 
   const DOMAIN_DISPLAY_LABELS = {
@@ -506,9 +507,11 @@
     const isAdmin = Boolean(state.profile && state.profile.role === "admin");
 
     if (isLockedGuest) {
-      $("#nav-desktop").innerHTML = "";
+      $("#nav-desktop").innerHTML = `
+        <a href="#/team" class="${activePath === "team" ? "active" : ""}">${svgIcon("users", 15)}<span>Our Team</span></a>`;
       $("#nav-mobile").innerHTML = `
-        <a href="#/auth" class="active">${svgIcon("lock", 14)}<span>بوابة الدخول والتسجيل</span></a>`;
+        <a href="#/auth" class="${activePath === "auth" ? "active" : ""}">${svgIcon("lock", 14)}<span>بوابة الدخول والتسجيل</span></a>
+        <a href="#/team" class="${activePath === "team" ? "active" : ""}">${svgIcon("users", 14)}<span>Our Team</span></a>`;
     } else {
       const navItems = isAdmin
         ? [
@@ -519,6 +522,7 @@
             { path: "learn", label: "الكورسات", icon: "play-circle" },
             { path: "exams", label: "الاختبارات وQR", icon: "award" },
             { path: "recruiter", label: "للشركات", icon: "building" },
+            { path: "team", label: "Our Team", icon: "users" },
           ]
         : NAV;
 
@@ -1659,7 +1663,7 @@
     const isLive = Boolean(state.aiStatus && state.aiStatus.is_live_ai);
     const isLockedGuest = state.authRequired && !state.profile;
     fab.innerHTML = `${svgIcon("sparkles", 17)}<span>اسأل الـ AI</span>${isLive ? '<span class="ai-fab-dot" aria-hidden="true"></span>' : ""}`;
-    fab.hidden = isLockedGuest || viewName === "ai" || viewName === "cv" || viewName === "verify" || viewName === "auth" || viewName === "admin";
+    fab.hidden = isLockedGuest || viewName === "ai" || viewName === "cv" || viewName === "verify" || viewName === "auth" || viewName === "admin" || viewName === "team";
   }
 
   async function fetchAiStatus(force) {
@@ -3232,6 +3236,9 @@
             <button type="button" class="hero-btn-white" data-action="admin-open-create-user">
               ${svgIcon("plus", 15)} إضافة مستخدم / أدمن
             </button>
+            <a class="hero-btn-light" href="#/team">
+              ${svgIcon("users", 15)} إدارة Our Team
+            </a>
             <button type="button" class="hero-btn-light" data-action="admin-export-users-csv">
               ${svgIcon("download", 15)} تصدير المستخدمين Excel (CSV)
             </button>
@@ -3568,6 +3575,413 @@
         }
       });
     }
+  };
+
+  // ---- 2C) صفحة فريق التطوير وكروت الهوية الرسمية (#/team و #/team/{slug}) --
+
+  function safeTeamPhoto(url) {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    if (raw.startsWith("team/") || raw.startsWith("data:image/") || /^https?:\/\//i.test(raw)) {
+      return raw;
+    }
+    return "";
+  }
+
+  function renderTeamIdCard(m, extraClass) {
+    const photoSrc = safeTeamPhoto(m.photo_url);
+    const skills = (m.skills && m.skills.length ? m.skills : ["Software Development", "Web Solutions", "Mobile Apps", "System Automation"]).slice(0, 4);
+    const nameEnLen = String(m.name_en || "").length;
+    const titleEnLen = String(m.title_en || "").length;
+    const nameEnCls = nameEnLen > 15 ? "is-compact" : "";
+    const titleEnCls = titleEnLen > 22 ? "is-compact" : "";
+
+    return `
+      <div class="id-card-canvas ${extraClass || ""}" dir="ltr">
+        <img class="id-card-bg" src="team/id-template.jpg" alt="Easy Way ID Card" />
+
+        <div class="id-card-photo">
+          ${photoSrc
+            ? `<img src="${esc(photoSrc)}" alt="${esc(m.name_en)}" />`
+            : `<div class="id-card-photo-fallback">${esc(initialsOf(m.name_ar || m.name_en))}</div>`}
+        </div>
+
+        <div class="id-card-name-box">
+          <div class="id-card-name-en ${nameEnCls}">${esc(m.name_en)}</div>
+          <div class="id-card-name-ar" dir="rtl">${esc(m.name_ar)}</div>
+        </div>
+
+        <div class="id-card-role-en ${titleEnCls}">${esc(m.title_en)}</div>
+        <div class="id-card-role-ar" dir="rtl">${esc(m.title_ar)}</div>
+
+        <div class="id-card-skills-row">
+          ${skills.map((sk) => `<div class="id-card-skill-lbl">${esc(sk)}</div>`).join("")}
+        </div>
+
+        <div class="id-card-qr" title="${esc(m.profile_url || "")}">
+          ${m.qr_svg || ""}
+        </div>
+      </div>`;
+  }
+
+  function openAdminTeamMemberModal(member) {
+    const isEdit = Boolean(member && member.slug);
+    const m = member || {
+      slug: "",
+      member_code: "",
+      name_en: "",
+      name_ar: "",
+      title_en: "",
+      title_ar: "",
+      department: "Easy Way Development Team",
+      project_role: "",
+      highlights: [],
+      skills: ["Software Development", "Web Solutions", "Mobile Apps", "System Automation"],
+      photo_url: "",
+      sort_order: 10,
+    };
+
+    $("#modal-root").innerHTML = `
+      <div class="modal-back" data-modal-backdrop="1">
+        <div class="modal modal-lg modal-pro">
+          <div class="modal-head">
+            <div class="modal-head-title">
+              <span class="ico-badge sm">${svgIcon(isEdit ? "edit" : "plus", 18)}</span>
+              <div>
+                <h3>${isEdit ? "تعديل بيانات عضو الفريق" : "إضافة عضو جديد إلى Our Team"}</h3>
+                <div class="modal-sub">يتحدث الكارنيه والـ QR وصفحة العضو فورًا على الموقع</div>
+              </div>
+            </div>
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+          <form id="admin-team-form">
+            <div class="modal-body">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="tm-name-en">الاسم بالإنجليزية (يظهر أعلى الكارنيه) *</label>
+                  <input id="tm-name-en" dir="ltr" required minlength="2" value="${esc(m.name_en)}" placeholder="ENG. EMAD NAGY" />
+                </div>
+                <div class="field">
+                  <label for="tm-name-ar">الاسم بالعربية (يظهر تحته مباشرة) *</label>
+                  <input id="tm-name-ar" required minlength="2" value="${esc(m.name_ar)}" placeholder="م. عماد ناجي" />
+                </div>
+                <div class="field">
+                  <label for="tm-title-en">المسمى الوظيفي بالإنجليزية *</label>
+                  <input id="tm-title-en" dir="ltr" required minlength="2" value="${esc(m.title_en)}" placeholder="QA & Testing Engineer" />
+                </div>
+                <div class="field">
+                  <label for="tm-title-ar">المسمى الوظيفي بالعربية *</label>
+                  <input id="tm-title-ar" required minlength="2" value="${esc(m.title_ar)}" placeholder="مهندسة اختبار وضمان الجودة" />
+                </div>
+                <div class="field">
+                  <label for="tm-slug">رابط العضو المختصر (Slug للـ QR)</label>
+                  <input id="tm-slug" dir="ltr" value="${esc(m.slug)}" ${isEdit ? "readonly" : ""} placeholder="يُولّد تلقائيًا مثل shaza-mohamed" />
+                </div>
+                <div class="field">
+                  <label for="tm-order">الترتيب في الصفحة</label>
+                  <input id="tm-order" type="number" min="1" max="999" value="${esc(m.sort_order || 10)}" />
+                </div>
+                <div class="field full">
+                  <label for="tm-skills">الـ 4 مهارات أسفل أيقونات الكارنيه (مفصولة بفاصلة بالإنجليزية)</label>
+                  <input id="tm-skills" dir="ltr" value="${esc((m.skills || []).join(", "))}" placeholder="Software Testing, Bug Tracking, Quality Assurance, Test Automation" />
+                </div>
+                <div class="field full">
+                  <label for="tm-role">دور العضو في مشروع RULE BRIDGE</label>
+                  <textarea id="tm-role" rows="3" placeholder="اكتب وصفًا واضحًا لمسؤوليات العضو ودوره في بناء المشروع…">${esc(m.project_role || "")}</textarea>
+                </div>
+                <div class="field full">
+                  <label for="tm-highlights">أبرز المهام والإنجازات (سطر لكل نقطة)</label>
+                  <textarea id="tm-highlights" rows="4" placeholder="نقطة 1&#10;نقطة 2&#10;نقطة 3">${esc((m.highlights || []).join("\n"))}</textarea>
+                </div>
+                <div class="field full">
+                  <label for="tm-photo-file">تغيير / رفع صورة العضو الشخصية (اختياري — تُضغط تلقائيًا)</label>
+                  <input id="tm-photo-file" type="file" accept="image/*" />
+                  <input type="hidden" id="tm-photo-url" value="${esc(m.photo_url || "")}" />
+                  <div class="small muted" id="tm-photo-status">${m.photo_url ? "توجد صورة محفوظة حاليًا — اختر ملفًا جديدًا فقط إذا أردت تغييرها." : "اختر صورة واضحة للوجه."}</div>
+                </div>
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" type="submit">${svgIcon("check", 16)} حفظ بيانات العضو</button>
+              ${isEdit ? `<button class="btn danger-soft" type="button" data-action="admin-delete-team" data-slug="${esc(m.slug)}">${svgIcon("trash", 15)} حذف العضو</button>` : ""}
+              <button class="btn ghost" type="button" data-action="close-modal">إلغاء</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const fileInp = $("#tm-photo-file");
+    if (fileInp) {
+      fileInp.addEventListener("change", () => {
+        const file = fileInp.files && fileInp.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const size = 480;
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) * 0.15;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+            $("#tm-photo-url").value = dataUrl;
+            const st = $("#tm-photo-status");
+            if (st) st.textContent = "تم تجهيز الصورة الجديدة بنجاح — اضغط «حفظ بيانات العضو».";
+          };
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    const form = $("#admin-team-form");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = $("button[type='submit']", form);
+        btn.disabled = true;
+        try {
+          const skillsArr = ($("#tm-skills").value || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 4);
+          const highlightsArr = ($("#tm-highlights").value || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+          const saved = await api("/api/admin/team?origin=" + encodeURIComponent(uiOrigin()), {
+            method: "POST",
+            body: {
+              slug: ($("#tm-slug").value || "").trim() || null,
+              name_en: $("#tm-name-en").value.trim(),
+              name_ar: $("#tm-name-ar").value.trim(),
+              title_en: $("#tm-title-en").value.trim(),
+              title_ar: $("#tm-title-ar").value.trim(),
+              project_role: $("#tm-role").value.trim(),
+              skills: skillsArr,
+              highlights: highlightsArr,
+              photo_url: ($("#tm-photo-url").value || "").trim() || null,
+              sort_order: Number($("#tm-order").value || 10),
+              is_active: true,
+            },
+          });
+          $("#modal-root").innerHTML = "";
+          toast("تم حفظ بيانات عضو الفريق وتحديث الكارنيه بنجاح!", "ok");
+          if (parseHash().name === "team") {
+            location.hash = "#/team/" + encodeURIComponent(saved.slug);
+          } else {
+            render();
+          }
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, "err");
+        }
+      });
+    }
+  }
+
+  views.team = async function (route) {
+    const slug = (route.params[0] || "").trim();
+    const isAdmin = Boolean(state.profile && state.profile.role === "admin");
+    const originQs = "?origin=" + encodeURIComponent(uiOrigin());
+
+    // 1) صفحة عضو محدد (#/team/{slug}) — الملف الكامل + كارت الـ ID الحقيقي + طباعة PDF
+    if (slug) {
+      const m = await api("/api/team/" + encodeURIComponent(slug) + originQs, { skipAuth: true });
+      state.activeTeamMember = m;
+      const photoSrc = safeTeamPhoto(m.photo_url);
+
+      return `
+        <div class="no-print" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <a class="btn ghost sm" href="#/team">← كل أعضاء فريق Our Team</a>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="chip info email-ltr">${esc(m.member_code)}</span>
+            <span class="chip ok">${svgIcon("shield-check", 13)} بطاقة موثّقة بـ QR حقيقي</span>
+            ${isAdmin ? `<button type="button" class="btn soft sm" data-action="admin-edit-active-member">${svgIcon("edit", 14)} تعديل بيانات العضو</button>` : ""}
+          </div>
+        </div>
+
+        <div class="team-detail-layout">
+          <!-- عمود بيانات العضو ودوره في المشروع -->
+          <section class="team-profile-col no-print">
+            <div class="card team-profile-card">
+              <div class="team-profile-top">
+                <div class="team-profile-avatar">
+                  ${photoSrc
+                    ? `<img src="${esc(photoSrc)}" alt="${esc(m.name_en)}" />`
+                    : `<div class="id-card-photo-fallback">${esc(initialsOf(m.name_ar))}</div>`}
+                </div>
+                <div style="flex:1 1 240px;min-width:0">
+                  <div class="team-school-pill">${svgIcon("graduation-cap", 14)} مدرسة الأورمان الثانوية لتكنولوجيا الحاسبات والإلكترونيات بالمعادي</div>
+                  <h1 class="team-member-en email-ltr">${esc(m.name_en)}</h1>
+                  <div class="team-member-ar">${esc(m.name_ar)}</div>
+                  <div class="team-role-badges">
+                    <span class="chip info email-ltr">${esc(m.title_en)}</span>
+                    <span class="chip teal">${esc(m.title_ar)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="team-section-block">
+                <h2>${svgIcon("briefcase", 17)} الدور في مشروع RULE BRIDGE</h2>
+                <p class="team-role-desc">${esc(m.project_role)}</p>
+              </div>
+
+              ${(m.highlights || []).length ? `
+                <div class="team-section-block">
+                  <h2>${svgIcon("check-circle", 17)} أبرز المهام والمسؤوليات التنفيذية</h2>
+                  <ul class="team-highlights-list">
+                    ${m.highlights.map((h) => `<li>${svgIcon("check", 14)}<span>${esc(h)}</span></li>`).join("")}
+                  </ul>
+                </div>` : ""}
+
+              <div class="team-section-block">
+                <h2>${svgIcon("layers", 17)} مجالات التخصص الأساسية</h2>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  ${(m.skills || []).map((sk) => `<span class="chip email-ltr" style="padding:5px 12px">${esc(sk)}</span>`).join("")}
+                </div>
+              </div>
+
+              <div class="team-verify-strip">
+                <div class="team-verify-qr">${m.qr_svg || ""}</div>
+                <div style="flex:1 1 200px;min-width:0">
+                  <div style="font-weight:700;font-size:0.9rem;color:var(--ink)">التحقق الفوري عبر كود الـ QR الحقيقي</div>
+                  <div class="small muted">عند مسح كود الـ QR المطبوع على الكارنيه بكاميرا أي هاتف، يفتح هذا الملف التعريفي مباشرة بدون تسجيل دخول.</div>
+                  <div class="team-verify-url email-ltr">${esc(m.profile_url)}</div>
+                </div>
+                <button type="button" class="btn soft sm" data-action="copy-text" data-copy="${esc(m.profile_url)}">
+                  ${svgIcon("copy", 14)} نسخ رابط الصفحة
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- عمود معاينة وطباعة الـ ID Card بالمقاس الرسمي -->
+          <aside class="team-id-col">
+            <div class="card id-studio-card">
+              <div class="card-head no-print" style="margin-bottom:12px">
+                <h3>${svgIcon("award", 18)} بطاقة الهوية الرسمية (ID Card)</h3>
+                <span class="spacer"></span>
+                <span class="chip info email-ltr">54 × 86 mm</span>
+              </div>
+
+              <div class="id-print-sheet" id="id-card-print-root">
+                <div class="id-crop-frame">
+                  <span class="crop-mark tl"></span>
+                  <span class="crop-mark tr"></span>
+                  <span class="crop-mark bl"></span>
+                  <span class="crop-mark br"></span>
+                  ${renderTeamIdCard(m, "id-card-primary")}
+                </div>
+                <div class="id-a4-caption">Easy Way Development Team · مقاس الكارنيه القياسي CR80 (54×86mm) — قصّ على العلامات</div>
+              </div>
+
+              <div class="id-print-actions no-print">
+                <button type="button" class="btn" style="width:100%" data-action="print-id-card" data-mode="cr80">
+                  ${svgIcon("printer", 16)} طباعة ID (PDF بمقاس الكارنيه 54×86mm)
+                </button>
+                <button type="button" class="btn soft" style="width:100%" data-action="print-id-card" data-mode="a4">
+                  ${svgIcon("download", 16)} طباعة ID على ورقة A4 للمكتبة (مع علامات القص)
+                </button>
+                <div class="small muted" style="text-align:center;line-height:1.55;margin-top:2px">
+                  من نافذة الطباعة اختر <b>Save as PDF</b> ثم سلّم الملف للمكتبة للطباعة فورًا بالمقاس الحقيقي.
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>`;
+    }
+
+    // 2) صفحة فريق العمل الكاملة (#/team — Our Team)
+    const data = await api("/api/team" + originQs, { skipAuth: true });
+    const members = data.members || [];
+    state.teamMembersCache = {};
+    members.forEach((m) => { state.teamMembersCache[m.slug] = m; });
+
+    const cardsHtml = members.map((m) => {
+      const photoSrc = safeTeamPhoto(m.photo_url);
+      return `
+        <article class="team-card">
+          <div class="team-card-head">
+            <a class="team-card-avatar" href="#/team/${encodeURIComponent(m.slug)}">
+              ${photoSrc
+                ? `<img src="${esc(photoSrc)}" alt="${esc(m.name_en)}" />`
+                : `<div class="id-card-photo-fallback">${esc(initialsOf(m.name_ar))}</div>`}
+            </a>
+            <div style="flex:1 1 auto;min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                <span class="chip info email-ltr">${esc(m.member_code)}</span>
+                <span class="chip ok">${svgIcon("qr", 12)} QR</span>
+              </div>
+              <a href="#/team/${encodeURIComponent(m.slug)}" class="team-card-name-en email-ltr">${esc(m.name_en)}</a>
+              <div class="team-card-name-ar">${esc(m.name_ar)}</div>
+            </div>
+          </div>
+
+          <div class="team-card-titles">
+            <span class="team-title-en-pill email-ltr">${esc(m.title_en)}</span>
+            <span class="team-title-ar-txt">${esc(m.title_ar)}</span>
+          </div>
+
+          <p class="team-card-bio">${esc(m.project_role)}</p>
+
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            ${(m.skills || []).slice(0, 4).map((sk) => `<span class="chip email-ltr" style="font-size:0.71rem">${esc(sk)}</span>`).join("")}
+          </div>
+
+          <div class="team-card-foot">
+            <div class="team-card-qr" title="امسح للانتقال لصفحة ${esc(m.name_ar)}">${m.qr_svg || ""}</div>
+            <div class="team-card-btns">
+              <a class="btn sm" href="#/team/${encodeURIComponent(m.slug)}">
+                ${svgIcon("user", 14)} صفحة العضو والكارنيه
+              </a>
+              <a class="btn soft sm" href="#/team/${encodeURIComponent(m.slug)}?autoprint=cr80">
+                ${svgIcon("printer", 14)} طباعة ID
+              </a>
+              ${isAdmin ? `<button type="button" class="btn ghost xs" data-action="admin-edit-team" data-slug="${esc(m.slug)}">${svgIcon("edit", 13)} تعديل</button>` : ""}
+            </div>
+          </div>
+        </article>`;
+    }).join("");
+
+    return `
+      <section class="hero-box team-hero no-print">
+        <div class="hero-top-row">
+          <div>
+            <div class="hero-kicker">${svgIcon("users", 13)} ${esc(data.school_name)}</div>
+            <h1>Our Team — Easy Way Development Team</h1>
+            <p>فريق تطوير منصة RULE BRIDGE — «${esc(data.tagline)}». لكل عضو صفحة تعريفية مستقلة بدوره في المشروع، ورمز QR حقيقي قابل للمسح، وبطاقة ID جاهزة للطباعة PDF بمقاس الكارنيه القياسي للمكتبة.</p>
+          </div>
+          <div class="hero-actions">
+            <button type="button" class="hero-btn-white" data-action="print-all-ids-a4">
+              ${svgIcon("printer", 15)} طباعة كل كروت الفريق (A4 للمكتبة)
+            </button>
+            ${isAdmin ? `
+              <button type="button" class="hero-btn-light" data-action="admin-add-team">
+                ${svgIcon("plus", 15)} إضافة عضو جديد
+              </button>` : ""}
+            ${!state.profile ? `<a class="hero-btn-light" href="#/auth">${svgIcon("log-in", 15)} تسجيل الدخول</a>` : ""}
+          </div>
+        </div>
+      </section>
+
+      <div class="team-grid no-print">
+        ${cardsHtml}
+      </div>
+
+      <!-- ورقة الطباعة الجماعية A4 لجميع كروت الفريق بمقاس 54x86mm الحقيقي مع علامات القص -->
+      <section class="id-batch-sheet" id="id-batch-print-root" aria-hidden="true">
+        <div class="id-batch-head">Easy Way Development Team — كروت الهوية الرسمية (${members.length} أعضاء) · مقاس الكارنيه القياسي 54×86mm</div>
+        <div class="id-batch-grid">
+          ${members.map((m) => `
+            <div class="id-crop-frame is-batch">
+              <span class="crop-mark tl"></span>
+              <span class="crop-mark tr"></span>
+              <span class="crop-mark bl"></span>
+              <span class="crop-mark br"></span>
+              ${renderTeamIdCard(m, "id-card-batch")}
+            </div>`).join("")}
+        </div>
+      </section>`;
   };
 
   // ---- 3) الوظائف المتاحة (#/jobs) -----------------------------------------
@@ -6274,8 +6688,8 @@
     let viewName = views[route.name] ? route.name : "dashboard";
     let effectiveRoute = route;
 
-    // بوابة الإلزام بتسجيل الدخول: لا يمكن استخدام أي خدمة بدون حساب (باستثناء صفحة الدخول والتحقق العام من شهادات QR)
-    if (state.authRequired && !state.profile && viewName !== "auth" && viewName !== "verify") {
+    // بوابة الإلزام بتسجيل الدخول: لا يمكن استخدام أي خدمة بدون حساب (باستثناء الدخول، التحقق من QR، وصفحة Our Team)
+    if (state.authRequired && !state.profile && viewName !== "auth" && viewName !== "verify" && viewName !== "team") {
       const intended = (location.hash && location.hash.startsWith("#/") && !location.hash.startsWith("#/auth"))
         ? location.hash
         : "#/dashboard";
@@ -6344,6 +6758,19 @@
           sendAiChatMessage(autoQ);
         }
       }
+    }
+
+    // طباعة تلقائية لكارت الـ ID عند الضغط مباشرة على «طباعة ID» من بطاقة العضو
+    const curTeamRoute = parseHash();
+    if (curTeamRoute.name === "team" && curTeamRoute.params[0] && curTeamRoute.query.autoprint) {
+      const mode = curTeamRoute.query.autoprint === "a4" ? "a4" : "cr80";
+      try {
+        if (history.replaceState) history.replaceState(null, "", "#/team/" + encodeURIComponent(curTeamRoute.params[0]));
+      } catch (e) {}
+      setTimeout(() => {
+        const printBtn = $(`[data-action="print-id-card"][data-mode="${mode}"]`);
+        if (printBtn) printBtn.click();
+      }, 450);
     }
 
     // البحث من لوحة التحكم -> يقفز فورًا لصفحة الوظائف بالنتائج
@@ -6910,9 +7337,75 @@
         styleEl.textContent = "@media print { @page { size: A4 landscape; margin: 0; } }";
       } else if (orient === "portrait") {
         styleEl.textContent = "@media print { @page { size: A4 portrait; margin: 0; } }";
+      } else if (orient === "id-cr80") {
+        styleEl.textContent = "@media print { @page { size: 54mm 86mm; margin: 0; } }";
       } else {
         styleEl.textContent = "";
       }
+    }
+
+    function triggerIdCardPrint(mode) {
+      document.body.classList.remove("print-cert-only", "print-id-cr80", "print-id-a4", "print-id-batch");
+      if (mode === "cr80") {
+        applyDynamicPrintPageRule("id-cr80");
+        document.body.classList.add("print-id-cr80");
+      } else if (mode === "batch") {
+        applyDynamicPrintPageRule("portrait");
+        document.body.classList.add("print-id-batch");
+      } else {
+        applyDynamicPrintPageRule("portrait");
+        document.body.classList.add("print-id-a4");
+      }
+      const cleanup = () => {
+        document.body.classList.remove("print-id-cr80", "print-id-a4", "print-id-batch");
+        window.removeEventListener("afterprint", cleanup);
+      };
+      window.addEventListener("afterprint", cleanup);
+      window.print();
+      setTimeout(cleanup, 1800);
+    }
+
+    if (action === "print-id-card") {
+      triggerIdCardPrint(target.dataset.mode === "a4" ? "a4" : "cr80");
+      return;
+    }
+
+    if (action === "print-all-ids-a4") {
+      triggerIdCardPrint("batch");
+      return;
+    }
+
+    if (action === "admin-add-team") {
+      openAdminTeamMemberModal(null);
+      return;
+    }
+
+    if (action === "admin-edit-team") {
+      const sl = target.dataset.slug;
+      const member = sl && state.teamMembersCache ? state.teamMembersCache[sl] : null;
+      openAdminTeamMemberModal(member);
+      return;
+    }
+
+    if (action === "admin-edit-active-member") {
+      openAdminTeamMemberModal(state.activeTeamMember || null);
+      return;
+    }
+
+    if (action === "admin-delete-team") {
+      const sl = target.dataset.slug;
+      if (!sl) return;
+      target.disabled = true;
+      try {
+        await api(`/api/admin/team/${encodeURIComponent(sl)}`, { method: "DELETE" });
+        $("#modal-root").innerHTML = "";
+        toast("تم حذف العضو من فريق العمل بنجاح", "ok");
+        location.hash = "#/team";
+      } catch (err) {
+        target.disabled = false;
+        toast(err.message, "err");
+      }
+      return;
     }
 
     if (action === "cert-set-orient") {

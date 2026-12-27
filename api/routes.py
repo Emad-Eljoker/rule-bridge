@@ -58,6 +58,7 @@ from .services import notifications as notifications_service
 from .services import profiles as profiles_service
 from .services import rules as rules_service
 from .services import sources as sources_service
+from .services import team as team_service
 
 router = APIRouter(prefix="/api")
 
@@ -930,6 +931,47 @@ def admin_export_users_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="rule-bridge-users.csv"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# فريق التطوير وكروت الهوية الرسمية (Our Team & Printable ID Cards + Real QR)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/team", tags=["فريق العمل"], summary="عرض قائمة أعضاء فريق التطوير (Easy Way Development Team) مع QR لكل عضو")
+def list_team(
+    origin: str = Query(default="", description="أصل رابط المنصة لتوليد كود QR المباشر"),
+    db: Session = Depends(get_db),
+):
+    return team_service.list_team_members(db, origin=origin)
+
+
+@router.get("/team/{slug}", tags=["فريق العمل"], summary="عرض الملف الشخصي وكارت الهوية والـ QR الحقيقي لعضو في الفريق")
+def get_team_member_detail(
+    slug: str,
+    origin: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    return team_service.get_team_member(db, slug, origin=origin)
+
+
+@router.post("/admin/team", tags=["إدارة النظام والصلاحيات"], summary="إضافة أو تحديث عضو في فريق العمل (للأدمن فقط)")
+def admin_upsert_team(
+    payload: schemas.TeamMemberUpsertIn,
+    origin: str = Query(default=""),
+    admin_user: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return team_service.admin_upsert_team_member(db, payload, admin_user, origin=origin)
+
+
+@router.delete("/admin/team/{slug}", tags=["إدارة النظام والصلاحيات"], summary="حذف عضو من فريق العمل (للأدمن فقط)")
+def admin_delete_team(
+    slug: str,
+    admin_user: UserProfile = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+):
+    return team_service.admin_delete_team_member(db, slug, admin_user)
 
 
 @router.get("/guide/services/{rule_id}", tags=["دليل المستخدم"], summary="الخطوة 3: الأوراق المطلوبة والشروط والخطوات السابقة")

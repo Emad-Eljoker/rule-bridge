@@ -468,3 +468,25 @@ class CustomJobQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_by_profile_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
+class TeamMember(Base):
+    """أعضاء فريق التطوير (Easy Way Development Team) لصفحة Our Team وكروت الـ ID بـ QR حقيقي."""
+
+    __tablename__ = "team_members"
+
+    slug: Mapped[str] = mapped_column(String(48), primary_key=True)
+    member_code: Mapped[str] = mapped_column(String(24), default="EW-001", nullable=False)
+    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
+    title_en: Mapped[str] = mapped_column(String(120), nullable=False)
+    title_ar: Mapped[str] = mapped_column(String(120), nullable=False)
+    department: Mapped[str] = mapped_column(String(140), default="Easy Way Development Team", nullable=False)
+    project_role: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    highlights_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    skills_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    photo_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
