@@ -3624,6 +3624,71 @@
       </div>`;
   }
 
+  function renderTeamIdBackCard(m) {
+    const shortUrl = String(m.profile_url || "").replace(/^https?:\/\//i, "");
+    const roleShort = String(m.project_role || "").slice(0, 155);
+    return `
+      <div class="id-card-back" dir="rtl">
+        <div class="id-back-top">
+          <div class="id-back-top-row" dir="ltr">
+            <span>Easy Way</span>
+            <span class="id-back-code">${esc(m.member_code)}</span>
+          </div>
+          <div class="id-back-sub" dir="ltr">DEVELOPMENT TEAM · RULE BRIDGE</div>
+        </div>
+        <div class="id-back-body">
+          <div>
+            <div class="id-back-name-en" dir="ltr">${esc(m.name_en)}</div>
+            <div class="id-back-name-ar">${esc(m.name_ar)} · ${esc(m.title_ar)}</div>
+          </div>
+          <div class="id-back-role">
+            <b style="display:block;color:#1d4ed8;margin-bottom:0.6mm">الدور في مشروع RULE BRIDGE</b>
+            ${esc(roleShort)}
+          </div>
+          <div class="id-back-qr">${m.qr_svg || ""}</div>
+          <div class="id-back-url" dir="ltr">${esc(shortUrl)}</div>
+        </div>
+        <div class="id-back-foot">مدرسة الأورمان الثانوية لتكنولوجيا الحاسبات والإلكترونيات بالمعادي</div>
+      </div>`;
+  }
+
+  function renderDuplexBatchPages(members) {
+    const pages = [];
+    for (let i = 0; i < members.length; i += 6) {
+      const chunk = members.slice(i, i + 6);
+      const frontSlots = [0, 1, 2, 3, 4, 5].map((idx) => chunk[idx] || null);
+      // قلب أفقي لكل صف علشان الظهر يطابق الوش بالملّي عند الطباعة Double-Sided (Flip on Long Edge)
+      const backSlots = [
+        frontSlots[2], frontSlots[1], frontSlots[0],
+        frontSlots[5], frontSlots[4], frontSlots[3],
+      ];
+      pages.push(`
+        <div class="id-duplex-page">
+          <div class="id-batch-head">الوجه الأمامي (Front) · Easy Way Development Team · مقاس الكارنيه 54×86mm (طباعة Scale 100% — وش وظهر Flip on Long Edge)</div>
+          <div class="id-batch-grid">
+            ${frontSlots.map((m) => m ? `
+              <div class="id-crop-frame is-batch">
+                <span class="crop-mark tl"></span><span class="crop-mark tr"></span>
+                <span class="crop-mark bl"></span><span class="crop-mark br"></span>
+                ${renderTeamIdCard(m, "id-card-batch")}
+              </div>` : '<div class="id-crop-frame is-batch is-empty"></div>').join("")}
+          </div>
+        </div>
+        <div class="id-duplex-page">
+          <div class="id-batch-head">الوجه الخلفي (Back · معكوس أفقيًا تلقائيًا لتطابق الطباعة وش وظهر بالملّي مع الوجه الأمامي)</div>
+          <div class="id-batch-grid">
+            ${backSlots.map((m) => m ? `
+              <div class="id-crop-frame is-batch">
+                <span class="crop-mark tl"></span><span class="crop-mark tr"></span>
+                <span class="crop-mark bl"></span><span class="crop-mark br"></span>
+                ${renderTeamIdBackCard(m)}
+              </div>` : '<div class="id-crop-frame is-batch is-empty"></div>').join("")}
+          </div>
+        </div>`);
+    }
+    return pages.join("");
+  }
+
   function openAdminTeamMemberModal(member) {
     const isEdit = Boolean(member && member.slug);
     const m = member || {
@@ -3953,7 +4018,7 @@
           </div>
           <div class="hero-actions">
             <button type="button" class="hero-btn-white" data-action="print-all-ids-a4">
-              ${svgIcon("printer", 15)} طباعة كل كروت الفريق (A4 للمكتبة)
+              ${svgIcon("printer", 15)} طباعة كل الكروت وش وظهر (ورقة A4 واحدة)
             </button>
             ${isAdmin ? `
               <button type="button" class="hero-btn-light" data-action="admin-add-team">
@@ -3968,19 +4033,9 @@
         ${cardsHtml}
       </div>
 
-      <!-- ورقة الطباعة الجماعية A4 لجميع كروت الفريق بمقاس 54x86mm الحقيقي مع علامات القص -->
+      <!-- ورقة الطباعة الجماعية وش وظهر A4 (صفحة أمامية + صفحة خلفية معكوسة تلقائيًا بمقاس 54×86mm) -->
       <section class="id-batch-sheet" id="id-batch-print-root" aria-hidden="true">
-        <div class="id-batch-head">Easy Way Development Team — كروت الهوية الرسمية (${members.length} أعضاء) · مقاس الكارنيه القياسي 54×86mm</div>
-        <div class="id-batch-grid">
-          ${members.map((m) => `
-            <div class="id-crop-frame is-batch">
-              <span class="crop-mark tl"></span>
-              <span class="crop-mark tr"></span>
-              <span class="crop-mark bl"></span>
-              <span class="crop-mark br"></span>
-              ${renderTeamIdCard(m, "id-card-batch")}
-            </div>`).join("")}
-        </div>
+        ${renderDuplexBatchPages(members)}
       </section>`;
   };
 
