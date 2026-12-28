@@ -9979,6 +9979,8 @@
             location.hash = act.query ? `#/docs?q=${encodeURIComponent(act.query)}` : "#/docs";
           } else if (act.type === "open_verify" && act.cert_code) {
             location.hash = `#/verify/${encodeURIComponent(act.cert_code)}`;
+          } else if (act.type === "open_team") {
+            location.hash = "#/team";
           } else if (act.type === "open_auth") {
             location.hash = "#/auth";
           } else if (act.type === "open_dashboard" || act.type === "application_created") {

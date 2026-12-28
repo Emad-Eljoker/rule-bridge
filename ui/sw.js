@@ -1,4 +1,4 @@
-const CACHE = "rulebridge-shell-v34";
+const CACHE = "rulebridge-shell-v35";
 const ASSETS = ["./", "index.html", "styles.css", "nova.js", "app.js", "assets/nova-avatar.jpg", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

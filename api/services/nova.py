@@ -27,12 +27,13 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import CustomJobQuestion, ExamAttempt, GeneratedExam, JobApplication, UserProfile
+from ..models import CustomJobQuestion, ExamAttempt, GeneratedExam, JobApplication, TeamMember, UserProfile
 from ..schemas import AiExamSubmitIn, JobApplyIn
 from . import ai_studio as ai_studio_service
 from . import guide as guide_service
 from . import jobs as jobs_service
 from . import live_jobs as live_jobs_service
+from . import team as team_service
 from .ai_engine import (
     GEMINI_INTERACTIONS_URL,
     _extract_gemini_steps,
@@ -222,12 +223,21 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "feature": {"type": "string", "enum": ["course", "exam", "cv", "docs", "dashboard"]},
+                "feature": {"type": "string", "enum": ["course", "exam", "cv", "docs", "dashboard", "team"]},
                 "job_title": {"type": "string"},
                 "query": {"type": "string"},
             },
             "required": ["feature"],
         },
+    },
+    {
+        "type": "function",
+        "name": "get_team_members",
+        "description": (
+            "Display the official Easy Way Development Team members who created RULE BRIDGE (with their photos, titles, and roles) in the chat. "
+            "Call this whenever the user asks who built the project, about Easy Way team, or asks to show the team members."
+        ),
+        "parameters": {"type": "object", "properties": {}},
     },
 ]
 
@@ -317,10 +327,38 @@ def _normalize_generic_query(raw_q: str) -> str:
     return cleaned if len(cleaned) >= 2 else ""
 
 
+def _load_team_snapshot(db: Optional[Session]) -> List[Dict[str, Any]]:
+    if db is None:
+        return []
+    try:
+        team_service.ensure_seeded_team(db)
+        rows = db.scalars(
+            select(TeamMember)
+            .where(TeamMember.is_active.is_(True))
+            .order_by(TeamMember.sort_order.asc(), TeamMember.name_ar.asc())
+        ).all()
+        return [
+            {
+                "slug": r.slug,
+                "member_code": r.member_code,
+                "name_ar": r.name_ar,
+                "name_en": r.name_en,
+                "title_ar": r.title_ar,
+                "title_en": r.title_en,
+                "project_role": r.project_role,
+                "photo_url": r.photo_url,
+            }
+            for r in rows
+        ]
+    except Exception:
+        return []
+
+
 def build_nova_system_instruction(
     current_user: Optional[UserProfile] = None,
     last_jobs: Optional[List[Dict[str, Any]]] = None,
     *,
+    db: Optional[Session] = None,
     active_exam_id: Optional[str] = None,
     for_live_voice: bool = False,
 ) -> str:
@@ -357,6 +395,20 @@ def build_nova_system_instruction(
 
     exam_ctx = f"\nيوجد اختبار صوتي نشط حاليًا برقم: {active_exam_id} — استخدمه عند استدعاء answer_voice_exam_question." if active_exam_id else ""
 
+    team_rows = _load_team_snapshot(db)
+    team_ctx = ""
+    if team_rows:
+        t_lines = [
+            f"  - {m['name_ar']} ({m['name_en']}) — {m['title_ar']}: {m['project_role'][:160]}"
+            for m in team_rows
+        ]
+        team_ctx = (
+            "\n\nفريق التطوير الذي صنع منصة RULE BRIDGE ومساعد NOVA (فريق Easy Way Development Team — "
+            "مدرسة الأورمان الثانوية لتكنولوجيا الحاسبات والإلكترونيات بالمعادي):\n"
+            + "\n".join(t_lines)
+            + "\n(عندما يسألك أحد عن الفريق أو من صنع المشروع، اذكرهم بفخر ووضوح واستدعِ أداة `get_team_members` لعرض بطاقاتهم وصورهم في الشات!)"
+        )
+
     voice_style = (
         "أنت الآن في مكالمة صوتية حية (Real-Time Voice Call) مع المستخدم وتدعم المكفوفين بالكامل بالصوت. "
         "ردودك قصيرة، واضحة، ودافئة باللهجة المصرية الطبيعية. لا تقرأ روابط URL أو رموز أو نجوم ماركداون."
@@ -389,6 +441,7 @@ def build_nova_system_instruction(
         + "\n".join(profile_lines)
         + recent_jobs_ctx
         + exam_ctx
+        + team_ctx
     )
 
 
@@ -1150,6 +1203,7 @@ def execute_nova_tool(
             "cv": {"type": "open_cv", "label": "فتح منشئ Basic ATS CV"},
             "docs": {"type": "open_docs", "query": q, "label": "فتح دليل الأوراق الرسمية"},
             "dashboard": {"type": "open_dashboard", "label": "فتح لوحة التحكم"},
+            "team": {"type": "open_team", "label": "فتح صفحة فريق التطوير (Our Team)"},
         }
         chosen = action_map.get(feat, action_map["dashboard"])
         return {
@@ -1159,6 +1213,33 @@ def execute_nova_tool(
                 "mood": "happy",
                 "action": chosen,
                 "suggestions": ["اعرض الوظائف المتاحة", "بناء Basic ATS CV", "ورق مسوغات التعيين"],
+            },
+        }
+
+    # ---- أداة 8: عرض أعضاء فريق Easy Way Development Team في الشات ----
+    if name == "get_team_members":
+        members = _load_team_snapshot(db)
+        return {
+            "tool_result": {
+                "team_name": "Easy Way Development Team",
+                "school": "مدرسة الأورمان الثانوية لتكنولوجيا الحاسبات والإلكترونيات بالمعادي",
+                "count": len(members),
+                "members": [
+                    {
+                        "name_ar": m["name_ar"],
+                        "name_en": m["name_en"],
+                        "title_ar": m["title_ar"],
+                        "role": m["project_role"],
+                    }
+                    for m in members
+                ],
+            },
+            "ui_payload": {
+                "intent": "show_team",
+                "mood": "happy",
+                "team_members": members,
+                "action": {"type": "open_team", "label": "فتح صفحة Our Team وكروت الهوية بالـ QR"},
+                "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "ورق كعب العمل"],
             },
         }
 
@@ -1190,6 +1271,7 @@ def create_nova_live_session(
     sys_inst = build_nova_system_instruction(
         current_user,
         last_jobs=last_jobs,
+        db=db,
         active_exam_id=active_exam_id,
         for_live_voice=True,
     )
@@ -1354,6 +1436,7 @@ def _call_direct_gemini_agent(
     sys_inst = build_nova_system_instruction(
         current_user,
         last_jobs=last_jobs,
+        db=db,
         active_exam_id=active_exam_id,
         for_live_voice=False,
     )
@@ -1446,7 +1529,7 @@ def _call_direct_gemini_agent(
                     if "active_exam_id" in ui_p:
                         cur_exam_id = ui_p["active_exam_id"]
                         merged_ui["active_exam_id"] = ui_p["active_exam_id"]
-                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam"):
+                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam", "team_members"):
                         if ui_p.get(k) is not None:
                             merged_ui[k] = ui_p[k]
                     if ui_p.get("suggestions"):
@@ -1504,6 +1587,7 @@ def _call_direct_gemini_agent(
                     "speech_text": _clean_for_speech(reply_clean),
                     "jobs": merged_ui.get("jobs", []),
                     "voice_exam": merged_ui.get("voice_exam"),
+                    "team_members": merged_ui.get("team_members"),
                     "active_exam_id": merged_ui.get("active_exam_id", cur_exam_id),
                     "official_doc": merged_ui.get("official_doc"),
                     "applied_application": merged_ui.get("applied_application"),
@@ -1570,6 +1654,17 @@ def _offline_fallback_nova(
             else:
                 reply = "تم تسجيل إجابتك!"
             return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
+
+    if any(w in low for w in ("تيم", "فريق", "اعضاء", "أعضاء", "مين عمل", "صنع المشروع", "easy way", "ايزي واي")):
+        out = execute_nova_tool(db, tool_name="get_team_members", arguments={}, current_user=current_user)
+        ui_p = out["ui_payload"]
+        mems = ui_p.get("team_members") or []
+        names = "، ".join(f"{m['name_ar']} ({m['title_ar']})" for m in mems)
+        reply = (
+            f"منصة RULE BRIDGE ومساعد NOVA من تطوير فريق Easy Way Development Team "
+            f"بمدرسة الأورمان الثانوية لتكنولوجيا الحاسبات والإلكترونيات بالمعادي، وأعضاؤه هم: {names}."
+        )
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
     if any(w in low for w in ("اختبار", "امتحان", "اختبرني")):
         out = execute_nova_tool(

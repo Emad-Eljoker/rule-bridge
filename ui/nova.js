@@ -398,6 +398,20 @@
     });
   }
 
+  async function decodeDataChannelPayload(data) {
+    if (typeof data === "string") return data;
+    if (data instanceof ArrayBuffer) {
+      return new TextDecoder("utf-8").decode(new Uint8Array(data));
+    }
+    if (ArrayBuffer.isView(data)) {
+      return new TextDecoder("utf-8").decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    }
+    if (typeof Blob !== "undefined" && data instanceof Blob) {
+      return await data.text();
+    }
+    return "";
+  }
+
   function sendLiveEvent(obj) {
     if (!nova.dc || nova.dc.readyState !== "open") return false;
     try {
@@ -551,36 +565,64 @@
         }
       };
 
-      // قناة البيانات "events" للترجمة الحية + أوامر الأدوات + المقاطعة الفورية
+      // قناة البيانات "events" — مطابقة تمامًا لـ @google/genai الرسمي (binaryType='arraybuffer' + ondatachannel)
+      let greetingSent = false;
+      const attachedChannels = new Set();
+
+      const attachDataChannel = (channel) => {
+        if (!channel || attachedChannels.has(channel)) return;
+        attachedChannels.add(channel);
+        try { channel.binaryType = "arraybuffer"; } catch (e) {}
+        if (!nova.dc || nova.dc.readyState !== "open") {
+          nova.dc = channel;
+        }
+
+        const onChOpen = () => {
+          nova.dc = channel;
+          nova.liveConnecting = false;
+          nova.liveActive = true;
+          setNovaState("listening", "متصل بـ Gemini Live — تكلّم بطبيعتك الآن!");
+          if (!greetingSent && sess.greeting_trigger) {
+            greetingSent = true;
+            sendLiveEvent({
+              event_type: "input",
+              content: [{ type: "text", text: sess.greeting_trigger }],
+              mode: "immediate",
+            });
+          }
+        };
+
+        channel.onopen = onChOpen;
+        channel.onmessage = async (ev) => {
+          try {
+            const rawText = await decodeDataChannelPayload(ev.data);
+            if (!rawText) return;
+            const decoded = JSON.parse(rawText);
+            const eventsList = (decoded && typeof decoded === "object" && Array.isArray(decoded.events))
+              ? decoded.events
+              : [decoded];
+            for (let i = 0; i < eventsList.length; i += 1) {
+              handleLiveServerEvent(eventsList[i]);
+            }
+          } catch (e) {}
+        };
+        channel.onclose = () => {
+          attachedChannels.delete(channel);
+          if (nova.liveActive && attachedChannels.size === 0) {
+            endLiveVoiceCall(true);
+          }
+        };
+        if (channel.readyState === "open") {
+          onChOpen();
+        }
+      };
+
+      pc.addEventListener("datachannel", (ev) => {
+        if (ev && ev.channel) attachDataChannel(ev.channel);
+      });
+
       const dc = pc.createDataChannel("events");
-      nova.dc = dc;
-
-      dc.onopen = () => {
-        nova.liveConnecting = false;
-        nova.liveActive = true;
-        setNovaState("listening", "متصل بـ Gemini Live — تكلّم بطبيعتك الآن!");
-        // تحفيز نوفا يرحب بالمستخدم فورًا بصوته المصري البشري باسمه الحقيقي
-        if (sess.greeting_trigger) {
-          sendLiveEvent({
-            event_type: "input",
-            content: [{ type: "text", text: sess.greeting_trigger }],
-            mode: "immediate",
-          });
-        }
-      };
-
-      dc.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          handleLiveServerEvent(msg);
-        } catch (e) {}
-      };
-
-      dc.onclose = () => {
-        if (nova.liveActive) {
-          endLiveVoiceCall(true);
-        }
-      };
+      attachDataChannel(dc);
 
       // إنشاء عرض SDP وانتظار ICE ثم المبادلة مع Google
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
@@ -846,10 +888,11 @@
         renderSuggestions();
       }
 
-      // عرض الكروت الحقيقية (الوظائف / الاختبار الصوتي / شهادة QR / الأوراق الرسمية) في الواجهة فورًا!
+      // عرض الكروت الحقيقية (الوظائف / الاختبار الصوتي / شهادة QR / فريق التطوير / الأوراق الرسمية) في الواجهة فورًا!
       const hasVisualCard = Boolean(
         (uiP.jobs && uiP.jobs.length)
         || uiP.voice_exam
+        || (uiP.team_members && uiP.team_members.length)
         || uiP.official_doc
         || (uiP.action && uiP.action.type && !["jobs_found", "no_exact_jobs"].includes(uiP.action.type))
       );
@@ -859,6 +902,8 @@
           cardHeading = uiP.voice_exam.status === "completed"
             ? `نتيجة الاختبار الصوتي — ${uiP.voice_exam.job_title}`
             : `الاختبار الصوتي المباشر (${uiP.voice_exam.current_question ? uiP.voice_exam.current_question.question_number : 1} من ${uiP.voice_exam.total_questions}) — ${uiP.voice_exam.job_title}`;
+        } else if (uiP.team_members && uiP.team_members.length) {
+          cardHeading = `فريق تطوير RULE BRIDGE — Easy Way Development Team (${uiP.team_members.length} أعضاء):`;
         } else if (uiP.applied_application) {
           cardHeading = `تم التقديم الفعلي بنجاح — رقم الطلب: ${uiP.applied_application.id}`;
         } else if (uiP.jobs && uiP.jobs.length) {
@@ -869,6 +914,7 @@
           content: cardHeading,
           jobs: uiP.jobs || [],
           voice_exam: uiP.voice_exam || null,
+          team_members: uiP.team_members || null,
           official_doc: uiP.official_doc || null,
           action: uiP.action || null,
           applied_application: uiP.applied_application || null,
@@ -1061,6 +1107,7 @@
         speech: res.speech_text || replyTxt,
         jobs: res.jobs || [],
         voice_exam: res.voice_exam || null,
+        team_members: res.team_members || null,
         official_doc: res.official_doc || null,
         action: res.action || null,
         applied_application: res.applied_application || null,
@@ -1487,6 +1534,20 @@
               </div>
             </div>`;
         }
+      }
+
+      if (Array.isArray(m.team_members) && m.team_members.length) {
+        extras += `
+          <div class="nova-team-list">
+            ${m.team_members.map((tm) => `
+              <div class="nova-team-card">
+                ${tm.photo_url ? `<img src="${escHtml(tm.photo_url)}" alt="${escHtml(tm.name_ar)}" />` : ""}
+                <div style="min-width:0;flex:1">
+                  <b>${escHtml(tm.name_ar)}</b>
+                  <div class="nova-job-sub">${escHtml(tm.title_ar)} · ${escHtml(tm.title_en || "")}</div>
+                </div>
+              </div>`).join("")}
+          </div>`;
       }
 
       if (m.official_doc) {

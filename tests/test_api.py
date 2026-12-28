@@ -2793,6 +2793,14 @@ def test_v63_blind_voice_exam_qr_cert_and_auto_attach_apply():
     assert ap_data["tool_result"]["ok"] is True
     assert cert_code in ap_data["tool_result"]["cert_codes"]
 
+    # 7) معرفة NOVA الكاملة بأعضاء فريق Easy Way Development Team وعرض بطاقاتهم
+    tm_res = client.post("/api/ai/nova/tool", headers=hdr, json={"tool_name": "get_team_members", "arguments": {}})
+    assert tm_res.status_code == 200
+    tm_data = tm_res.json()
+    assert tm_data["tool_result"]["count"] >= 5
+    names_ar = {m["name_ar"] for m in tm_data["ui_payload"]["team_members"]}
+    assert {"م. عماد ناجي", "شذى محمد", "ريتاج عيد", "جنات محمد", "ملك حماده"}.issubset(names_ar)
+
 
 
 
