@@ -18,7 +18,7 @@
   const SKILL_DONE_KEY = "rulebridge_skill_progress";
   const DOC_CHECKS_KEY = "rulebridge_doc_checks";
   const AI_CHAT_STORAGE_KEY = "rulebridge_ai_chat_v41";
-  const WORKSPACE_STATE_KEY = "rulebridge_workspace_v50";
+  const WORKSPACE_STATE_KEY = "rulebridge_workspace_v501";
   const A11Y_FONT_KEY = "rulebridge_a11y_font";
   const A11Y_CONTRAST_KEY = "rulebridge_a11y_contrast";
 
@@ -1132,6 +1132,7 @@
     const playerHtml = embedSrc
       ? `<div class="video-aspect">
            <iframe src="${esc(embedSrc)}" title="${esc(cur.title)}"
+                   referrerpolicy="strict-origin-when-cross-origin"
                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                    allowfullscreen></iframe>
          </div>`
@@ -2620,6 +2621,7 @@
               ${embedSrc
                 ? `<div class="video-aspect">
                      <iframe src="${esc(embedSrc)}" title="${esc(curVid.title)}"
+                             referrerpolicy="strict-origin-when-cross-origin"
                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                              allowfullscreen></iframe>
                    </div>`

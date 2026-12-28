@@ -30,7 +30,7 @@ from ..models import ExamAttempt, GeneratedExam, UserProfile
 from . import audit
 from .ai_engine import call_gemini_custom_json
 from .careers import match_career
-from .courses import courses_for_skill, fetch_live_youtube_courses
+from .courses import courses_for_skill, courses_for_skill_strict, fetch_live_youtube_courses
 from .exams import _format_certificate, _questions_for_career
 from .notifications import create_notification
 
@@ -206,20 +206,37 @@ def generate_ai_course_playlist(
     else:
         plan = _fallback_roadmap(title_clean, skills_clean)
 
-    # جلب فيديوهات يوتيوب حقيقية قابلة للتشغيل لكل مرحلة بالتوازي وتجميعها في Playlist منظّمة
+    # جلب فيديوهات يوتيوب حقيقية مضمون تشغيلها المدمج 100% داخل المنصة لكل مرحلة بالتوازي
     def _attach_videos(idx_mod: Tuple[int, Dict[str, Any]]) -> Dict[str, Any]:
         idx, m = idx_mod
         key = _slug_key(str(m.get("key") or m.get("title_en") or ""), idx)
+        title_combo = f"{m.get('title_ar') or ''} {m.get('title_en') or ''} {m.get('youtube_query') or ''}"
         yt_q = str(m.get("youtube_query") or f"{m.get('title_en') or m.get('title_ar')} كورس كامل بالعربي").strip()
+
+        # 1) نبدأ أولًا بكورسات المكتبة الموثّقة المضمون تشغيلها 100% (Elzero / Tarmeez / Yehia / Mosh...) إذا طابقت المهارة
+        curated = courses_for_skill_strict(key, title_combo)
         vids: List[Dict[str, Any]] = []
-        if fetch_live_youtube:
+        seen_vids = set()
+        for c in curated:
+            vid = c.get("video_id")
+            if vid and vid not in seen_vids:
+                seen_vids.add(vid)
+                vids.append(c)
+
+        # 2) نكمل من بحث يوتيوب الحي المفلتر رسميًا عبر YouTube oEmbed (200 OK فقط!)
+        if fetch_live_youtube and len(vids) < 2:
             try:
-                live = fetch_live_youtube_courses(yt_q, limit=2)
-                vids = list(live.get("courses") or [])
+                live = fetch_live_youtube_courses(yt_q, limit=3)
+                for c in (live.get("courses") or []):
+                    vid = c.get("video_id")
+                    if vid and vid not in seen_vids:
+                        seen_vids.add(vid)
+                        vids.append(c)
             except Exception:
-                vids = []
+                pass
+
         if not vids:
-            vids = courses_for_skill(key, str(m.get("title_en") or m.get("title_ar") or title_clean))[:2]
+            vids = courses_for_skill(key, title_combo)[:2]
 
         return {
             "order": idx,
@@ -230,7 +247,7 @@ def generate_ai_course_playlist(
             "estimated_hours": max(2, min(40, int(m.get("estimated_hours") or 8))),
             "topics": [str(t).strip() for t in (m.get("topics") or []) if str(t).strip()][:5],
             "youtube_query": yt_q,
-            "videos": vids[:2],
+            "videos": vids[:3],
         }
 
     raw_mods = list(enumerate(plan["modules"], start=1))

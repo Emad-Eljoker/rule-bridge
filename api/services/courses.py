@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import re
 import time
@@ -22,6 +23,39 @@ from sqlalchemy.orm import Session
 
 from ..models import CourseProgress
 from .careers import get_career
+
+_EMBED_CHECK_CACHE: Dict[str, Tuple[float, bool]] = {}
+_EMBED_TTL_SECONDS = 21600.0  # 6 ساعات
+
+
+def is_youtube_embeddable(video_id: str) -> bool:
+    """
+    يتحقق عبر نقطة YouTube oEmbed الرسمية أن مالك الفيديو يسمح بالتشغيل المدمج داخل المنصة.
+    الفيديوهات التي تعطّل التشغيل الخارجي ترجع 401/403 وتُستبعد تلقائيًا.
+    """
+    vid = (video_id or "").strip()
+    if not vid:
+        return False
+    now = time.time()
+    cached = _EMBED_CHECK_CACHE.get(vid)
+    if cached and (now - cached[0]) < _EMBED_TTL_SECONDS:
+        return cached[1]
+    ok = False
+    try:
+        with httpx.Client(
+            timeout=3.5,
+            follow_redirects=True,
+            headers={"User-Agent": "RULE-BRIDGE/5.0", "Referer": "https://rule-bridge.vercel.app/"},
+        ) as client:
+            resp = client.get(
+                "https://www.youtube.com/oembed",
+                params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"},
+            )
+            ok = resp.status_code == 200
+    except Exception:
+        ok = False
+    _EMBED_CHECK_CACHE[vid] = (now, ok)
+    return ok
 
 # ---------------------------------------------------------------------------
 # مكتبة الكورسات الموثّقة (معرفات فيديو وقوائم تشغيل حقيقية ومفحوصة على يوتيوب)
@@ -593,13 +627,13 @@ _CACHE_TTL_SECONDS = 3600
 def _enrich_course_item(item: Dict) -> Dict:
     vid = item.get("video_id", "")
     pl = item.get("playlist_id", "")
-    # تشغيل الفيديو مباشرة داخل iframe المنصة مع دعم قائمة التشغيل لو متوفرة
+    # تشغيل الفيديو مباشرة داخل iframe المنصة مع معاملات يوتيوب الرسمية المضمونة
     if vid and pl:
-        embed_url = f"https://www.youtube.com/embed/{vid}?list={pl}&rel=0"
+        embed_url = f"https://www.youtube.com/embed/{vid}?list={pl}&rel=0&modestbranding=1&playsinline=1"
     elif vid:
-        embed_url = f"https://www.youtube.com/embed/{vid}?rel=0"
+        embed_url = f"https://www.youtube.com/embed/{vid}?rel=0&modestbranding=1&playsinline=1"
     elif pl:
-        embed_url = f"https://www.youtube.com/embed/videoseries?list={pl}&rel=0"
+        embed_url = f"https://www.youtube.com/embed/videoseries?list={pl}&rel=0&modestbranding=1&playsinline=1"
     else:
         embed_url = ""
 
@@ -622,37 +656,55 @@ def _enrich_course_item(item: Dict) -> Dict:
     }
 
 
-def _guess_bucket_for_skill(skill_key: str, skill_label: str = "") -> str:
+def _match_bucket_strict(skill_key: str, skill_label: str = "") -> Optional[str]:
     k = (skill_key or "").strip().lower()
     if k in _SKILL_KEY_TO_COURSE_BUCKET:
         return _SKILL_KEY_TO_COURSE_BUCKET[k]
     text = f"{k} {skill_label}".lower()
     checks = [
-        ("html", "html_css"), ("css", "html_css"), ("tailwind", "html_css"),
-        ("typescript", "typescript"), ("react", "react"), ("next", "react"), ("angular", "react"),
-        ("javascript", "javascript"), ("js", "javascript"),
-        ("node", "nodejs"), ("express", "nodejs"), ("api", "nodejs"),
-        ("flutter", "flutter"), ("dart", "flutter"), ("mobile", "flutter"), ("android", "flutter"),
-        ("sql", "sql"), ("database", "sql"), ("mysql", "sql"), ("postgres", "sql"),
-        ("power bi", "excel_bi"), ("excel", "excel_bi"), ("tableau", "excel_bi"), ("بيانات", "excel_bi"),
-        ("machine", "ai_ml"), ("deep", "ai_ml"), ("ذكاء", "ai_ml"), ("ai", "ai_ml"),
+        ("html", "html_css"), ("css", "html_css"), ("tailwind", "html_css"), ("تنسيق صفحات", "html_css"), ("بناء صفحات", "html_css"), ("واجهات الويب", "html_css"),
+        ("typescript", "typescript"), ("تايب سكريبت", "typescript"),
+        ("react", "react"), ("next", "react"), ("angular", "react"), ("ريأكت", "react"), ("رياكت", "react"),
+        ("javascript", "javascript"), ("js", "javascript"), ("جافاسكريبت", "javascript"), ("جافا سكريبت", "javascript"),
+        ("node", "nodejs"), ("express", "nodejs"), ("api", "nodejs"), ("نود", "nodejs"),
+        ("flutter", "flutter"), ("dart", "flutter"), ("mobile", "flutter"), ("android", "flutter"), ("فلاتر", "flutter"), ("موبايل", "flutter"),
+        ("sql", "sql"), ("database", "sql"), ("mysql", "sql"), ("postgres", "sql"), ("قواعد البيانات", "sql"),
+        ("power bi", "excel_bi"), ("excel", "excel_bi"), ("tableau", "excel_bi"), ("بيانات", "excel_bi"), ("إكسل", "excel_bi"),
+        ("machine", "ai_ml"), ("deep", "ai_ml"), ("ذكاء", "ai_ml"), ("ai", "ai_ml"), ("تعلم الآلة", "ai_ml"),
         ("python", "python"), ("django", "python"), ("fastapi", "python"), ("بايثون", "python"),
-        ("figma", "figma"), ("ui", "figma"), ("ux", "figma"), ("تصميم", "figma"),
-        ("docker", "docker_cloud"), ("cloud", "docker_cloud"), ("aws", "docker_cloud"), ("devops", "docker_cloud"),
-        ("cyber", "linux_net"), ("security", "linux_net"), ("linux", "linux_net"), ("شبكات", "linux_net"),
-        ("embedded", "c_cpp"), ("c++", "c_cpp"), ("arduino", "c_cpp"),
-        ("test", "testing"), ("qa", "testing"), ("istqb", "testing"),
+        ("figma", "figma"), ("ui", "figma"), ("ux", "figma"), ("فيجما", "figma"), ("تجربة المستخدم", "figma"),
+        ("docker", "docker_cloud"), ("cloud", "docker_cloud"), ("aws", "docker_cloud"), ("devops", "docker_cloud"), ("دوكر", "docker_cloud"), ("سحاب", "docker_cloud"),
+        ("cyber", "linux_net"), ("security", "linux_net"), ("linux", "linux_net"), ("شبكات", "linux_net"), ("سيبراني", "linux_net"), ("أمن", "linux_net"),
+        ("embedded", "c_cpp"), ("c++", "c_cpp"), ("arduino", "c_cpp"), ("مدمج", "c_cpp"),
+        ("test", "testing"), ("qa", "testing"), ("istqb", "testing"), ("اختبار", "testing"), ("جودة", "testing"),
         ("market", "marketing"), ("seo", "marketing"), ("تسويق", "marketing"),
         ("account", "accounting"), ("محاسب", "accounting"), ("ضرائب", "accounting"), ("erp", "accounting"),
         ("photoshop", "graphic_design"), ("illustrator", "graphic_design"), ("graphic", "graphic_design"), ("جرافيك", "graphic_design"), ("فوتوشوب", "graphic_design"),
         ("hr", "hr_recruiting"), ("recruit", "hr_recruiting"), ("موارد", "hr_recruiting"), ("توظيف", "hr_recruiting"), ("payroll", "hr_recruiting"),
         ("customer", "customer_success"), ("crm", "customer_success"), ("support", "customer_success"), ("عملاء", "customer_success"), ("مبيعات", "customer_success"),
-        ("git", "git"),
+        ("git", "git"), ("github", "git"), ("جيت", "git"), ("إدارة النسخ", "git"),
     ]
     for needle, bucket in checks:
         if needle in text:
             return bucket
-    return "python"
+    return None
+
+
+def _guess_bucket_for_skill(skill_key: str, skill_label: str = "") -> str:
+    return _match_bucket_strict(skill_key, skill_label) or "python"
+
+
+def courses_for_skill_strict(skill_key: str, skill_label: str = "") -> List[Dict]:
+    """يرجع كورسات المكتبة الموثّقة المضمون تشغيلها المدمج فقط عند وجود تطابق حقيقي مع المهارة."""
+    bucket = _match_bucket_strict(skill_key, skill_label)
+    if not bucket:
+        return []
+    items = [_enrich_course_item(c) for c in SKILL_COURSE_LIBRARY.get(bucket, [])]
+    # إذا كانت المرحلة عن CSS تحديدًا (بدون HTML)، نقدّم كورس CSS3 ليكون الأول بدل تكرار فيديو HTML5
+    low = f"{skill_key} {skill_label}".lower()
+    if bucket == "html_css" and ("css" in low or "تنسيق" in low or "تصميم" in low) and "html" not in low:
+        items.sort(key=lambda c: 0 if "css" in (c.get("id", "") + " " + c.get("title", "")).lower() else 1)
+    return items
 
 
 def courses_for_skill(skill_key: str, skill_label: str = "") -> List[Dict]:
@@ -682,7 +734,8 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
         }
 
     search_term = f"{q} كورس كامل شرح" if not any(w in q.lower() for w in ("كورس", "course", "tutorial")) else q
-    extracted: List[Dict] = []
+    candidates: List[Dict] = []
+    max_candidates = max(12, limit * 4)
     try:
         with httpx.Client(
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept-Language": "ar,en;q=0.9"},
@@ -696,7 +749,7 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
                     seen_ids = set()
 
                     def walk(obj):
-                        if len(extracted) >= limit:
+                        if len(candidates) >= max_candidates:
                             return
                         if isinstance(obj, dict):
                             if "videoRenderer" in obj:
@@ -707,7 +760,7 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
                                 dur = vr.get("lengthText", {}).get("simpleText", "")
                                 if vid and title and dur and vid not in seen_ids:
                                     seen_ids.add(vid)
-                                    extracted.append(
+                                    candidates.append(
                                         _enrich_course_item(
                                             {
                                                 "id": f"yt-{vid}",
@@ -718,7 +771,7 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
                                                 "level": "عملي",
                                                 "video_id": vid,
                                                 "playlist_id": "",
-                                                "why": f"تم جلبه تلقائيًا كأقوى شرح متاح على يوتيوب لنقطة «{q}».",
+                                                "why": f"تم التحقق من تشغيله المدمج على المنصة لشرح «{q}».",
                                             }
                                         )
                                     )
@@ -730,7 +783,16 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
 
                     walk(data)
     except Exception:
-        extracted = []
+        candidates = []
+
+    # فحص صارم بالتوازي عبر YouTube oEmbed لاستبعاد أي فيديو منع صاحبه التشغيل على مواقع أخرى (401/403)!
+    extracted: List[Dict] = []
+    if candidates:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            flags = list(pool.map(lambda it: is_youtube_embeddable(it.get("video_id", "")), candidates))
+        for item, can_embed in zip(candidates, flags):
+            if can_embed:
+                extracted.append(item)
 
     if extracted:
         _LIVE_YT_CACHE[cache_key] = (now, extracted)
@@ -741,7 +803,7 @@ def fetch_live_youtube_courses(query: str, limit: int = 5) -> Dict:
             "courses": extracted[:limit],
         }
 
-    # في حالة عدم توفر إنترنت، يرجع فورًا من المكتبة الموثّقة
+    # في حالة عدم توفر فيديوهات قابلة للتضمين حيًا، نرجع فورًا من المكتبة الموثّقة المضمون تشغيلها 100%
     fallback = courses_for_skill(q, q)
     return {
         "query": q,
