@@ -214,6 +214,14 @@
         : `${ico("phone", 13)} <span>صوت حي</span>`;
     }
 
+    const miniMicBtn = document.getElementById("nova-mini-mic-btn");
+    if (miniMicBtn) {
+      miniMicBtn.hidden = !nova.liveActive;
+      miniMicBtn.classList.toggle("is-muted", nova.micMuted);
+      miniMicBtn.setAttribute("aria-label", nova.micMuted ? "فتح المايك" : "كتم المايك");
+      miniMicBtn.innerHTML = ico(nova.micMuted ? "micOff" : "mic", 14);
+    }
+
     if (liveBadge) {
       liveBadge.textContent = nova.liveActive ? "Gemini Live · متصل" : "Gemini AI · مباشر";
       liveBadge.classList.toggle("is-live", nova.liveActive);
@@ -958,11 +966,16 @@
   // بطاقة معاينة تفاعلية حية على شاشة المكالمة الصوتية (الوظائف / الاختبار الصوتي / شهادة QR)
   function renderVoiceStagePeek(uiP) {
     const slot = document.getElementById("nova-stage-peek");
+    const stage = document.getElementById("nova-stage-box");
     if (!slot || !uiP) return;
+    const setPeekVisible = (visible) => {
+      slot.hidden = !visible;
+      if (stage) stage.classList.toggle("has-peek", Boolean(visible));
+    };
 
     if (uiP.voice_exam) {
       const ve = uiP.voice_exam;
-      slot.hidden = false;
+      setPeekVisible(true);
       if (ve.status === "completed" && ve.certificate) {
         const c = ve.certificate;
         slot.innerHTML = `
@@ -1003,7 +1016,7 @@
 
     if (uiP.applied_application) {
       const ap = uiP.applied_application;
-      slot.hidden = false;
+      setPeekVisible(true);
       slot.innerHTML = `
         <div class="nova-peek-card is-success">
           <div><b>تم التقديم بنجاح!</b><span>${escHtml(ap.job_title)} · ${escHtml(ap.id)}</span></div>
@@ -1013,7 +1026,7 @@
     }
     if (Array.isArray(uiP.jobs) && uiP.jobs.length) {
       const top = uiP.jobs[0];
-      slot.hidden = false;
+      setPeekVisible(true);
       slot.innerHTML = `
         <div class="nova-peek-card is-stack">
           <div>
@@ -1029,7 +1042,7 @@
       return;
     }
     if (uiP.action && uiP.action.label) {
-      slot.hidden = false;
+      setPeekVisible(true);
       slot.innerHTML = `
         <div class="nova-peek-card">
           <div><b>إجراء جاهز لك</b><span>${escHtml(uiP.action.label)}</span></div>
@@ -1744,9 +1757,14 @@
                 <b>NOVA · Gemini AI</b>
                 <span id="nova-mini-status">جاهز للمكالمة الصوتية أو الكتابة</span>
               </div>
-              <button type="button" class="nova-mini-btn primary" id="nova-mini-call-btn" data-nova-act="switch-tab" data-tab="voice">
-                ${ico("phone", 13)} <span>صوت حي</span>
-              </button>
+              <div class="nova-mini-bar-actions">
+                <button type="button" class="nova-mini-btn" id="nova-mini-mic-btn" data-nova-act="toggle-mic-mute" hidden aria-label="كتم المايك">
+                  ${ico("mic", 14)}
+                </button>
+                <button type="button" class="nova-mini-btn primary" id="nova-mini-call-btn" data-nova-act="switch-tab" data-tab="voice">
+                  ${ico("phone", 13)} <span>صوت حي</span>
+                </button>
+              </div>
             </div>
 
             <div class="nova-messages" id="nova-messages" aria-live="polite"></div>
@@ -1830,6 +1848,8 @@
         updateLiveCaption("", "");
         const peek = document.getElementById("nova-stage-peek");
         if (peek) { peek.hidden = true; peek.innerHTML = ""; }
+        const stageBox = document.getElementById("nova-stage-box");
+        if (stageBox) stageBox.classList.remove("has-peek");
         renderMessages();
         renderSuggestions();
         setNovaState("idle");
