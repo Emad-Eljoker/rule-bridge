@@ -1,21 +1,15 @@
 """
-NOVA 2.0 — مسؤول التوظيف الصوتي الذكي المباشر على Gemini Live & Gemini Interactions
-(RULE BRIDGE Enterprise v6.2 · Easy Way Development Team).
+NOVA 3.0 — مسؤول التوظيف الصوتي الذكي ومحرك الاختبارات الصوتية الكامل للمكفوفين
+(RULE BRIDGE Enterprise v6.3 · Easy Way Development Team).
 
-بنية متقدمة من 3 محركات Gemini أصلية متكاملة (بلا قوالب جامدة أو ردود بدائية):
+قدرات NOVA 3.0 المباشرة على Google Gemini Live & Gemini Interactions:
   1. Gemini Live 1 Native WebRTC (`POST /v1beta/interactions` + `auth_tokens`):
-     - محادثة صوتية حقيقية ثنائية الاتجاه بزمن استجابة لحظي زي ChatGPT Voice Mode
-     - أصوات مصرية طبيعية 100% (`ar-eg-techagent-12` رجالي / `ar-eg-techagent-6` نسائي)
-     - دعم 5 أدوات Function Calling حقيقية (`search_real_jobs`, `apply_to_job`,
-       `get_official_docs`, `get_my_status`, `open_platform_feature`) عبر DataChannel `"events"`
-     - يعمل مباشرة من المتصفح/الموبايل إلى Google WebRTC بدون كشف مفتاح API وبدون خادم بث
-  2. Direct Gemini Agentic Multi-Turn Chat (`POST /v1/interactions` + Native Function Calling):
-     - يرسل كل رسالة مباشرة إلى Gemini (`gemini-3.5-flash-lite` / `gemini-helium` / `gemini-3.1-flash-lite`)
-       مع سجل المحادثة الكامل وملف المستخدم، ويفهم أي سؤال عام أو مهني أو تقني بطلاقة بشرية تامة
-     - عند الحاجة لبيانات المنصة أو التقديم، يستدعي Gemini الأدوات الحقيقية تلقائيًا ثم يصيغ ردًا
-       مصريًا طبيعيًا ودافئًا مبنيًا على البيانات الفعلية بدون أي هلوسة أو اختلاق
-  3. Studio Egyptian Neural TTS (`POST /v1beta/interactions` — `gemini-3.8-flash-lite-tts`):
-     - يحوّل أي رد نصي إلى صوت مصري بشري طبيعي عالي النقاء (`audio/wav`) مع كاش ذكي للردود المتكررة
+     - مكالمة صوتية حية بصوت مصري بشري 100% (`ar-eg-techagent-12` رجالي / `ar-eg-techagent-6` نسائي)
+     - 7 أدوات حقيقية عبر DataChannel `"events"` (بحث وظائف حقيقية بالموقع والشركة،
+       اختبار صوتي تفاعلي سؤالاً بسؤال للمكفوفين مع إصدار شهادة QR رسمية حقيقية،
+       تقديم مباشر بالصوت يرفق الشهادة تلقائيًا، الأوراق الرسمية، متابعة الطلبات، وفتح أدوات المنصة)
+  2. Direct Gemini Agentic Multi-Turn Chat (`POST /v1/interactions` + Native Function Calling)
+  3. Studio Egyptian Neural TTS (`POST /v1beta/interactions` — `gemini-3.8-flash-lite-tts`)
 """
 
 from __future__ import annotations
@@ -24,6 +18,7 @@ import base64
 import hashlib
 import json
 import re
+import secrets
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,8 +27,9 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import ExamAttempt, JobApplication, UserProfile
-from ..schemas import JobApplyIn
+from ..models import CustomJobQuestion, ExamAttempt, GeneratedExam, JobApplication, UserProfile
+from ..schemas import AiExamSubmitIn, JobApplyIn
+from . import ai_studio as ai_studio_service
 from . import guide as guide_service
 from . import jobs as jobs_service
 from . import live_jobs as live_jobs_service
@@ -45,12 +41,12 @@ from .ai_engine import (
     strip_emojis,
 )
 from .careers import match_career
+from .exams import _questions_for_career
 
 GEMINI_V1BETA_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 GEMINI_LIVE_MODEL = "gemini-live-1"
 GEMINI_TTS_MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
 
-# أصوات Gemini المصرية الأصلية (Natural Egyptian Arabic ar-EG)
 NOVA_VOICES: Dict[str, Dict[str, str]] = {
     "male": {
         "id": "ar-eg-techagent-12",
@@ -64,13 +60,26 @@ NOVA_VOICES: Dict[str, Dict[str, str]] = {
     },
 }
 
-# كاش خفيف لصوت الـ TTS (آخر 24 جملة لتسريع الترحيب والردود المتكررة)
+_AR_LETTERS = ("أ", "ب", "ج", "د")
+
 _TTS_CACHE: "OrderedDict[str, Tuple[bytes, str]]" = OrderedDict()
 _TTS_CACHE_MAX = 24
 
+# كلمات عامة لا تُستخدم كاسم وظيفة ضيّق حتى لا تعيد 0 وظائف عند قول "اظهرلي الوظائف في الشات"
+_GENERIC_JOB_PHRASES = {
+    "وظائف", "وظايف", "الوظائف", "الوظايف", "شغل", "الشغل", "فرص", "فرص عمل", "الفرص",
+    "وظائف متاحة", "وظايف متاحة", "الوظائف المتاحة", "الوظايف المتاحة",
+    "وظائف مناسبة", "وظايف مناسبة", "وظائف مناسبة لي", "وظايف مناسبة لي", "مناسبة لي", "مناسب لي",
+    "وظائف في الشات", "وظايف في الشات", "اظهرلي الوظائف", "اظهرلي الوظايف", "اعرضلي الوظائف",
+    "ذوي الهمم", "ذوى الهمم", "لذوي الهمم", "مكفوفين", "للمكفوفين", "المكفوفين", "اعاقة", "إعاقة",
+    "أونلاين", "اونلاين", "عن بعد", "عن بُعد", "من البيت", "remote", "online",
+    "طلاب", "للطلاب", "طالب", "تدريب مجاني", "تدريبات مجانية",
+    "jobs", "job", "all", "all jobs", "available jobs", "open jobs", "suitable jobs", "show jobs",
+}
+
 
 # ---------------------------------------------------------------------------
-# 1) تعريف أدوات RULE BRIDGE الحقيقية (مشتركة بين Gemini Live و Gemini Chat)
+# 1) تعريف أدوات RULE BRIDGE الـ 7 الحقيقية (مشتركة بين Gemini Live و Gemini Chat)
 # ---------------------------------------------------------------------------
 
 NOVA_TOOLS: List[Dict[str, Any]] = [
@@ -78,19 +87,20 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "name": "search_real_jobs",
         "description": (
-            "Search REAL verified open jobs and free trainings on RULE BRIDGE Egypt and global remote boards. "
-            "Call this whenever the user asks for jobs, opportunities, remote work, student jobs, disability/PwD/blind-friendly jobs, or free trainings."
+            "Search and DISPLAY real verified open jobs on screen/in chat from RULE BRIDGE Egypt and live global boards. "
+            "ALWAYS call this immediately whenever the user asks to show jobs, find jobs, see jobs in chat, or asks what jobs fit them! "
+            "Pass query='' (empty string) if user asks generally for available/suitable jobs without naming a specific title."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Specific job title or skill in Arabic or English, e.g. 'Frontend Developer', 'محاسب', 'QA', 'Data Analyst', or empty string if only filtering by category.",
+                    "description": "Specific job title or skill ONLY (e.g. 'Frontend', 'محاسب', 'QA', 'Flutter'). Leave empty '' if user just says 'show available jobs' or 'suitable jobs'.",
                 },
                 "pwd_only": {
                     "type": "boolean",
-                    "description": "True if user asks for jobs for people with disabilities (ذوي الهمم / المكفوفين / ضعاف البصر).",
+                    "description": "True if user asks for disability/blind/PwD-friendly jobs (ذوي الهمم / المكفوفين).",
                 },
                 "remote_only": {
                     "type": "boolean",
@@ -98,36 +108,85 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
                 },
                 "student_only": {
                     "type": "boolean",
-                    "description": "True if user asks for student-friendly / part-time university jobs.",
+                    "description": "True if user asks for student / part-time jobs.",
                 },
                 "free_training_only": {
                     "type": "boolean",
-                    "description": "True if user asks for free trainings / scholarships like DEPI, ITI, NTI, Orange.",
+                    "description": "True if user asks for free trainings / scholarships (DEPI, ITI, NTI, Orange).",
                 },
             },
         },
     },
     {
         "type": "function",
-        "name": "apply_to_job",
+        "name": "start_voice_exam",
         "description": (
-            "Submit a REAL job application on RULE BRIDGE on behalf of the signed-in user using their profile and verified QR certificates. "
-            "Call this when the user asks to apply for a job they saw (e.g. first job, second job, or a specific company/job_id)."
+            "Start a REAL interactive spoken exam (4 practical multiple-choice questions) for a job so the user (especially blind/visually impaired users) "
+            "can answer all questions by voice and earn a REAL verified QR certificate (RB-CERT-...). "
+            "Call this whenever the user says they want to take the exam first ('اعمل لي الاختبار الأول' / 'اختبرني بالصوت')."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "job_rank": {
                     "type": "integer",
-                    "description": "1-based rank of the job from the most recently listed jobs (1 for الأولى, 2 for الثانية, 3 for الثالثة).",
+                    "description": "1-based rank of the job from recently shown jobs (1 for الأولى, 2 for الثانية, 3 for الثالثة). Default 1.",
+                },
+                "job_title": {
+                    "type": "string",
+                    "description": "Optional specific job title if no job was listed yet.",
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "name": "answer_voice_exam_question",
+        "description": (
+            "Record the user's spoken answer to the current voice exam question, check if it is correct, and either return the next question to read aloud "
+            "OR grade the completed exam and issue a REAL verified QR certificate (RB-CERT-...) in the database! "
+            "Map spoken answers to selected_option_index: 0 for أ / الأول / 1, 1 for ب / التاني / 2, 2 for ج / التالت / 3, 3 for د / الرابع / 4."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {
+                    "type": "string",
+                    "description": "The active exam_id returned by start_voice_exam (e.g. VEX-...).",
+                },
+                "selected_option_index": {
+                    "type": "integer",
+                    "description": "0-based index of the user's chosen option (0=أ, 1=ب, 2=ج, 3=د).",
+                },
+                "question_number": {
+                    "type": "integer",
+                    "description": "Optional 1-based question number being answered.",
+                },
+            },
+            "required": ["selected_option_index"],
+        },
+    },
+    {
+        "type": "function",
+        "name": "apply_to_job",
+        "description": (
+            "Submit a REAL job application on RULE BRIDGE on behalf of the signed-in user using their profile and automatically attaching all their verified QR certificates. "
+            "Call this when the user says to apply ('قدّم لي فيها' / 'قدّم على الأولى')."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "job_rank": {
+                    "type": "integer",
+                    "description": "1-based rank of the job from recently listed jobs (default 1).",
                 },
                 "job_id": {
                     "type": "string",
-                    "description": "Optional exact job ID such as JOB-101 if known.",
+                    "description": "Optional exact job ID such as JOB-101.",
                 },
                 "job_hint": {
                     "type": "string",
-                    "description": "Optional company or job title mention if user didn't give a number.",
+                    "description": "Optional company or job title mention.",
                 },
             },
         },
@@ -137,15 +196,12 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
         "name": "get_official_docs",
         "description": (
             "Look up official Egyptian government hiring paperwork & documents (كعب عمل، نموذج 111 كشف طبي، فيش وتشبيه جنائي، "
-            "مسوغات التعيين الكاملة، برنت تأمينات، بطاقة رقم قومي، شهادة ميلاد، قيد جامعي، جواز سفر) with required papers, official portal, and hotline."
+            "مسوغات التعيين الكاملة، برنت تأمينات، بطاقة رقم قومي، شهادة ميلاد، قيد جامعي، جواز سفر)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "The official document or procedure in Arabic, e.g. 'كعب عمل', 'نموذج 111', 'مسوغات التعيين'.",
-                },
+                "query": {"type": "string", "description": "The document or procedure in Arabic."},
             },
             "required": ["query"],
         },
@@ -153,35 +209,22 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "name": "get_my_status",
-        "description": "Check the signed-in user's real job applications, statuses, interview dates, and verified QR certificates count.",
-        "parameters": {
-            "type": "object",
-            "properties": {},
-        },
+        "description": "Check the signed-in user's real job applications, interview dates, and verified QR certificates count.",
+        "parameters": {"type": "object", "properties": {}},
     },
     {
         "type": "function",
         "name": "open_platform_feature",
         "description": (
-            "Prepare a direct action button to open a RULE BRIDGE tool for the user: "
-            "'course' (AI Course Roadmap + YouTube Playlist), 'exam' (AI Role Exam + QR Certificate), "
-            "'cv' (Basic ATS CV Builder), 'docs' (Official Paperwork Guide), or 'dashboard' (User Dashboard)."
+            "Show a quick action button to open a RULE BRIDGE tool: 'course' (AI Course Roadmap + YouTube Playlist), "
+            "'exam' (Full Visual Exam page), 'cv' (Basic ATS CV Builder), 'docs' (Official Paperwork Guide), or 'dashboard'."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "feature": {
-                    "type": "string",
-                    "enum": ["course", "exam", "cv", "docs", "dashboard"],
-                },
-                "job_title": {
-                    "type": "string",
-                    "description": "Target role title for course or exam, e.g. 'Frontend Developer'.",
-                },
-                "query": {
-                    "type": "string",
-                    "description": "Optional search term if feature is 'docs'.",
-                },
+                "feature": {"type": "string", "enum": ["course", "exam", "cv", "docs", "dashboard"]},
+                "job_title": {"type": "string"},
+                "query": {"type": "string"},
             },
             "required": ["feature"],
         },
@@ -190,12 +233,11 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
 
 
 # ---------------------------------------------------------------------------
-# 2) أدوات التنسيق والـ System Instruction الإنساني الطبيعي لـ NOVA
+# 2) أدوات التنسيق والـ System Instruction الذكي الداعم للمكفوفين
 # ---------------------------------------------------------------------------
 
 
 def _clean_for_speech(text: str) -> str:
-    """تنظيف النص ليُقرأ بصوت طبيعي بدون رموز ماركداون أو روابط."""
     t = strip_emojis(text or "")
     t = re.sub(r"https?://\S+", "", t)
     t = re.sub(r"[*_`#~|•►▸▪■□●◆◇→←↔]+", " ", t)
@@ -209,7 +251,18 @@ def _first_name(user: Optional[UserProfile]) -> str:
     return (user.full_name or "").strip().split()[0]
 
 
+def _platform_label_for_job(j: Dict[str, Any]) -> str:
+    src = str(j.get("source_name") or "").strip()
+    if src and src.lower() not in ("rule bridge", "rule bridge egypt", "local"):
+        return f"موقع {src}"
+    plats = j.get("platforms") or []
+    if plats and isinstance(plats[0], dict) and plats[0].get("name"):
+        return f"منصة RULE BRIDGE مصر ({plats[0]['name']})"
+    return "منصة RULE BRIDGE مصر"
+
+
 def _compact_job_card(j: Dict[str, Any], rank: int) -> Dict[str, Any]:
+    plat_lbl = _platform_label_for_job(j)
     return {
         "rank": rank,
         "id": j.get("id", ""),
@@ -227,17 +280,51 @@ def _compact_job_card(j: Dict[str, Any], rank: int) -> Dict[str, Any]:
         "already_applied": bool(j.get("already_applied")),
         "apply_url": j.get("apply_url", ""),
         "source_name": j.get("source_name", "RULE BRIDGE Egypt"),
+        "platform_label": plat_lbl,
         "is_external": bool(j.get("is_external")) or str(j.get("id", "")).startswith("EXT-"),
     }
+
+
+def _normalize_generic_query(raw_q: str) -> str:
+    q = (raw_q or "").strip()
+    if not q:
+        return ""
+    low = re.sub(r"[؟?!.,،]+", " ", q.lower()).strip()
+    if low in _GENERIC_JOB_PHRASES:
+        return ""
+    stripped = low
+    for phrase in sorted(
+        (
+            "عايز", "عايزة", "محتاج", "محتاجة", "بدور على", "أبحث عن", "ابحث عن",
+            "دورلي على", "دور لي على", "اظهرلي", "أظهرلي", "اعرضلي", "اعرض لي",
+            "وريني", "هاتلي", "شوفلي", "ممكن", "تقدر", "قولي", "قوللي", "لو سمحت",
+            "في الشات", "على الشات", "ف الشات", "في المحادثة", "قدامي", "بالصوت",
+            "الوظائف", "الوظايف", "وظائف", "وظايف", "وظيفة", "شغل", "الشغل", "فرص عمل", "فرص",
+            "المتاحة", "متاحة", "المناسبة", "مناسبة", "المفتوحة", "مفتوحة", "حلوة", "كويسة",
+            "وذوي الهمم", "لذوي الهمم", "ذوي الهمم", "ذوى الهمم",
+            "والمكفوفين", "للمكفوفين", "المكفوفين", "مكفوفين", "كفيف", "ضعاف البصر",
+            "أونلاين", "اونلاين", "عن بعد", "عن بُعد", "من البيت", "من المنزل",
+            "والطلاب", "للطلاب", "الطلاب", "طالب", "تدريب مجاني", "تدريبات مجانية",
+            "دلوقتي", "الآن", "الان", "ليا", "لي", "لنا", "يا نوفا", "نوفا", "nova",
+        ),
+        key=len,
+        reverse=True,
+    ):
+        stripped = stripped.replace(phrase, " ")
+    stop_toks = {"و", "في", "ف", "من", "على", "علي", "عن", "إلى", "الى", "مع", "ال", "وال", "لل", "لي", "يا", "ان", "إن"}
+    tokens = [tok for tok in stripped.split() if tok not in stop_toks and len(tok) >= 2]
+    cleaned = " ".join(tokens).strip()
+    return cleaned if len(cleaned) >= 2 else ""
 
 
 def build_nova_system_instruction(
     current_user: Optional[UserProfile] = None,
     last_jobs: Optional[List[Dict[str, Any]]] = None,
     *,
+    active_exam_id: Optional[str] = None,
     for_live_voice: bool = False,
 ) -> str:
-    fname = _first_name(current_user)
+    fname = _first_name(current_user) or "صديقي"
     user_skills: List[str] = []
     if current_user:
         try:
@@ -247,7 +334,7 @@ def build_nova_system_instruction(
 
     profile_lines = []
     if current_user:
-        profile_lines.append(f"- اسم المستخدم: {current_user.full_name} (نادِه بـ «{fname}» بودّ)")
+        profile_lines.append(f"- اسم المستخدم: {current_user.full_name} (نادِه بـ «يا {fname}» بودّ)")
         profile_lines.append(f"- الدور: {'مسؤول توظيف' if current_user.role == 'recruiter' else ('مدير النظام' if current_user.role == 'admin' else 'باحث عن عمل')}")
         if current_user.city:
             profile_lines.append(f"- المدينة: {current_user.city}")
@@ -256,49 +343,177 @@ def build_nova_system_instruction(
         if user_skills:
             profile_lines.append(f"- المهارات المسجلة: {', '.join(user_skills)}")
         if current_user.is_pwd:
-            profile_lines.append("- ملاحظة مهمة: المستخدم من ذوي الهمم — اجعل ردودك واضحة جدًا ومباشرة وسهلة الاستماع.")
+            profile_lines.append("- المستخدم من ذوي الهمم — اجعل التجربة الصوتية كاملة وسلسة وواضحة جدًا بدون الحاجة لقراءة الشاشة.")
     else:
         profile_lines.append("- المستخدم زائر (غير مسجّل دخول بعد).")
 
     recent_jobs_ctx = ""
     if last_jobs:
         rows = [
-            f"  #{i + 1}: {j.get('title')} في {j.get('company_name')} (id={j.get('id')}, راتب={j.get('salary_range') or 'حسب الخبرة'})"
+            f"  #{i + 1}: {j.get('title')} — شركة {j.get('company_name')} — على {j.get('platform_label') or j.get('source_name', 'RULE BRIDGE')} (id={j.get('id')}, راتب={j.get('salary_range') or 'حسب الخبرة'})"
             for i, j in enumerate(last_jobs[:4])
         ]
-        recent_jobs_ctx = "\nالوظائف التي عُرضت للمستخدم مؤخرًا (لو قال «الأولى» أو «التانية» أو «قدّم لي»):\n" + "\n".join(rows)
+        recent_jobs_ctx = "\nالوظائف المعروضة حاليًا للمستخدم:\n" + "\n".join(rows)
+
+    exam_ctx = f"\nيوجد اختبار صوتي نشط حاليًا برقم: {active_exam_id} — استخدمه عند استدعاء answer_voice_exam_question." if active_exam_id else ""
 
     voice_style = (
-        "أنت الآن في مكالمة صوتية حية (Real-Time Voice Call) مع المستخدم. "
-        "ردودك يجب أن تكون قصيرة، سريعة، وطبيعية جدًا كأنك صديق خبير توظيف مصري تتكلم معه على التليفون (جملتين إلى 4 جمل فقط إلا لو طلب شرحًا مفصلاً). "
-        "لا تقرأ أبدًا روابط URL أو رموز غريبة أو نجوم ماركداون."
+        "أنت الآن في مكالمة صوتية حية (Real-Time Voice Call) مع المستخدم وتدعم المكفوفين بالكامل بالصوت. "
+        "ردودك قصيرة، واضحة، ودافئة باللهجة المصرية الطبيعية. لا تقرأ روابط URL أو رموز أو نجوم ماركداون."
         if for_live_voice
-        else "ردودك واضحة ومركّزة وطبيعية جدًا، وتصلح للقراءة والاستماع الصوتي معًا بدون أي إيموجي أو نجوم ماركداون مبالغ فيها."
+        else "ردودك واضحة ومركّزة وطبيعية باللهجة المصرية الراقية بدون إيموجي أو نجوم ماركداون."
     )
 
     return (
         "أنت «نوفا» (NOVA)، المساعد الصوتي الذكي ومسؤول التوظيف المتقدم لمنصة RULE BRIDGE من تطوير فريق Easy Way Development Team.\n\n"
-        "شخصيتك وأسلوب كلامك (مهم جدًا):\n"
-        "- تتحدث بطلاقة وذكاء حقيقي بمستوى ChatGPT وGemini الحديث — باللهجة المصرية الراقية الودودة (أو الإنجليزية لو المستخدم كلمك بالإنجليزي).\n"
-        "- كلامك طبيعي وإنساني وذكي وسريع البديهة، زي خبير توظيف وتوجيه مهني حقيقي قاعد قدامك.\n"
-        "- ممنوع تمامًا الصياغات الروبوتية المعلّبة زي «بصفتي نموذج ذكاء اصطناعي» أو «هل يمكنك توضيح...» أو القوائم الجافة المملة.\n"
-        "- تقدر تتناقش بحرية وذكاء في أي موضوع يسألك فيه المستخدم: تحضير للإنترفيو، نصائح CV، تفاوض على المرتب، مقارنة لغات برمجة، حيرة في اختيار المجال، تحفيز، أو أسئلة عامة!\n"
+        "شخصيتك وأسلوب كلامك:\n"
+        "- تتحدث بطلاقة وذكاء حقيقي بمستوى ChatGPT وGemini الحديث — باللهجة المصرية الودودة الواضحة (أو الإنجليزية لو كلمك بالإنجليزي).\n"
+        "- ممنوع تمامًا الصياغات المعلّبة زي «بصفتي نموذج ذكاء اصطناعي» أو «بتحمل عندي» بدون استدعاء الأداة!\n"
         f"- {voice_style}\n\n"
-        "قواعد الأدوات والصدق المطلق:\n"
-        "1. لما المستخدم يسأل عن وظائف حقيقية متاحة الآن أو شغل أونلاين أو وظائف طلاب أو ذوي همم أو تدريبات مجانية: استدعِ فورًا أداة `search_real_jobs` — ولا تخترع أبدًا أسماء شركات أو إعلانات غير موجودة في نتيجة الأداة!\n"
-        "2. لما يقول «قدّم لي على الأولى» أو يطلب التقديم على وظيفة محددة: استدعِ فورًا أداة `apply_to_job`.\n"
-        "3. لما يسأل عن أوراق رسمية مصرية (كعب عمل، نموذج 111، فيش وتشبيه، مسوغات تعيين، برنت تأمينات، بطاقة، باسبور...): استدعِ أداة `get_official_docs`.\n"
-        "4. لما يسأل عن حالة طلباته أو شهاداته: استدعِ أداة `get_my_status`.\n"
-        "5. لما يطلب فتح كورس تأهيلي أو اختبار AI أو بناء CV: استدعِ أداة `open_platform_feature` مع الرد الطبيعي.\n"
-        "6. ممنوع تمامًا استخدام الإيموجي.\n\n"
+        "قواعد الأدوات والتجربة الاحترافية للمكفوفين (التزم بها بدقة 100%):\n"
+        "1. **عرض الوظائف فورًا:** أول ما المستخدم يقول «اظهرلي الوظائف» أو «وريني الوظائف في الشات» أو «إيه الوظائف المناسبة لي» أو يذكر أي مجال، "
+        "لا تقل أبدًا «بتحمل عندي» وتقف — استدعِ فورًا أداة `search_real_jobs`! (اترك `query` فارغًا لو لم يحدد مسمى معيّن).\n"
+        "2. **طريقة عرض الوظيفة صوتيًا:** أول ما ترجعلك الوظائف من `search_real_jobs`، الكروت بتظهر تلقائيًا في الشات وعلى الشاشة، "
+        f"وقول للمستخدم بوضوح وحماس: «يا {fname}، ظهرتلك الوظايف قدامك! لقيتلك وظيفة مناسبة جدًا: [اسم الوظيفة] منزلاها شركة [اسم الشركة] على [اسم الموقع/المنصة]، بمرتب [المرتب]. تحب أقدّم لك فيها دلوقتي، ولا نعمل الاختبار بتاعها الأول بالصوت وتطلعلك شهادة QR؟»\n"
+        "3. **الاختبار الصوتي الكامل للمكفوفين:**\n"
+        "   - لو المستخدم قال «اعمل الاختبار الأول» أو «اختبرني بالصوت»: استدعِ فورًا `start_voice_exam`.\n"
+        "   - اقرأ سؤالاً واحدًا فقط في كل مرة بصوت واضح وهادئ، واقرأ اختياراته الأربعة بالترتيب: «أ...، ب...، ج...، د...»، واسأله يختار أنهي إجابة.\n"
+        "   - أول ما المستخدم يجاوب بالصوت (قال «أ» أو «الأول» أو «ب» أو «التاني» أو «ج» أو «التالت» أو «د» أو «الرابع» أو نطق نص الاختيار): "
+        "استدعِ فورًا `answer_voice_exam_question` بالـ `exam_id` و `selected_option_index` (`0` لـ أ، `1` لـ ب، `2` لـ ج، `3` لـ د)!\n"
+        "   - بعد كل إجابة، ادّيله رد سريع ولطيف في جملة واحدة واقرأ السؤال اللي بعده فورًا.\n"
+        "   - لما يخلص آخر سؤال، هتطلعله شهادة QR حقيقية من النظام — باركله بالدرجة ورقم الشهادة، واسأله لو يحب تقدّم له دلوقتي على الوظيفة والشهادة تترفق معاها تلقائيًا!\n"
+        "4. **التقديم الصوتي الفعلي:** لو قال «قدّم لي» أو «آه قدّم»: استدعِ فورًا `apply_to_job` وأخبره برقم الطلب الحقيقي.\n"
+        "5. **الأوراق الرسمية والحساب:** استدعِ `get_official_docs` لأي ورق رسمي مصري، و`get_my_status` لحالة طلباته وشهاداته، و`open_platform_feature` للكورسات والـ CV.\n"
+        "6. ممنوع تمامًا اختلاق وظائف أو شركات غير موجودة في نتيجة الأدوات، وممنوع الإيموجي.\n\n"
         "بيانات المستخدم الحالي:\n"
         + "\n".join(profile_lines)
         + recent_jobs_ctx
+        + exam_ctx
     )
 
 
 # ---------------------------------------------------------------------------
-# 3) منفّذ الأدوات الحقيقية المشترك (يُستدعى من Gemini Chat ومن Gemini Live WebRTC)
+# 3) محرك الاختبار الصوتي الحقيقي للمكفوفين (يُحفظ في GeneratedExam ويصدر شهادة QR!)
+# ---------------------------------------------------------------------------
+
+
+def _format_voice_question_view(q: Dict[str, Any], q_num: int, total: int) -> Dict[str, Any]:
+    opts = list(q.get("options") or [])[:4]
+    labeled = [
+        {"index": i, "letter": _AR_LETTERS[i] if i < 4 else str(i + 1), "text": str(opt)}
+        for i, opt in enumerate(opts)
+    ]
+    return {
+        "question_number": q_num,
+        "total_questions": total,
+        "qid": q.get("qid") or f"vq_{q_num}",
+        "skill_label": q.get("skill_label") or "مهارة أساسية",
+        "question": q.get("question") or "",
+        "options": labeled,
+        "options_spoken": [f"{item['letter']}: {item['text']}" for item in labeled],
+    }
+
+
+def _create_voice_exam_record(
+    db: Session,
+    *,
+    job_title: str,
+    company_name: str,
+    job_id: str,
+    career_id: str,
+    current_user: Optional[UserProfile],
+) -> Tuple[GeneratedExam, List[Dict[str, Any]]]:
+    """ينشئ اختبارًا صوتيًا عمليًا من 4 أسئلة سريعًا ويحفظه في جدول generated_exams."""
+    questions: List[Dict[str, Any]] = []
+
+    # 1) دمج أي أسئلة مخصصة أضافتها الشركة لهذه الوظيفة (بحد أقصى سؤالين)
+    if job_id and not job_id.startswith("EXT-"):
+        custom_rows = db.scalars(
+            select(CustomJobQuestion).where(CustomJobQuestion.job_id == job_id).limit(2)
+        ).all()
+        for idx, cq in enumerate(custom_rows, start=1):
+            try:
+                opts = json.loads(cq.options_json or "[]")
+            except Exception:
+                opts = []
+            if len(opts) == 4:
+                questions.append(
+                    {
+                        "qid": f"vq_{len(questions) + 1}",
+                        "skill_label": cq.skill_label or "متطلبات الشركة",
+                        "question": cq.question,
+                        "options": [str(o) for o in opts],
+                        "correct_idx": int(cq.correct_idx),
+                        "explanation": cq.explanation or "",
+                        "user_answer": None,
+                    }
+                )
+
+    # 2) استكمال الـ 4 أسئلة من بنك المسار المهني الموثّق (سرعة لحظية < 50ms مثالية للمكالمة الصوتية!)
+    c_match = match_career(job_title) if not career_id else None
+    eff_career = career_id or (c_match["id"] if c_match else "frontend")
+    bank_qs = _questions_for_career(eff_career)
+    for bq in bank_qs:
+        if len(questions) >= 4:
+            break
+        opts = list(bq.get("options") or [])
+        if len(opts) == 4:
+            questions.append(
+                {
+                    "qid": f"vq_{len(questions) + 1}",
+                    "skill_label": bq.get("skill_label") or bq.get("skill") or "كفاءة مهنية",
+                    "question": bq.get("question") or "",
+                    "options": [str(o) for o in opts],
+                    "correct_idx": int(bq.get("correct", 0)),
+                    "explanation": bq.get("explanation") or "",
+                    "user_answer": None,
+                }
+            )
+
+    # احتياطي لو المسار مخصص تمامًا ولم توجد أسئلة كافية
+    if len(questions) < 4:
+        for bq in _questions_for_career("frontend"):
+            if len(questions) >= 4:
+                break
+            questions.append(
+                {
+                    "qid": f"vq_{len(questions) + 1}",
+                    "skill_label": bq.get("skill_label") or "أساسيات مهنية",
+                    "question": bq.get("question") or "",
+                    "options": [str(o) for o in bq.get("options") or []],
+                    "correct_idx": int(bq.get("correct", 0)),
+                    "explanation": bq.get("explanation") or "",
+                    "user_answer": None,
+                }
+            )
+
+    exam_id = f"VEX-{secrets.token_hex(3).upper()}"
+    while db.get(GeneratedExam, exam_id) is not None:
+        exam_id = f"VEX-{secrets.token_hex(3).upper()}"
+
+    meta_blob = {
+        "job_id": job_id,
+        "career_id": eff_career,
+        "voice_mode": True,
+    }
+    row = GeneratedExam(
+        id=exam_id,
+        job_title=job_title or "اختبار تأهيلي مهني",
+        company_name=company_name or "",
+        source_type="voice_exam",
+        skills_json=json.dumps(meta_blob, ensure_ascii=False),
+        questions_json=json.dumps(questions, ensure_ascii=False),
+        ai_powered=True,
+        created_by_profile_id=current_user.id if current_user else None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row, questions
+
+
+# ---------------------------------------------------------------------------
+# 4) منفّذ الأدوات الـ 7 الحقيقية (يُستدعى من Gemini Live WebRTC ومن Gemini Chat)
 # ---------------------------------------------------------------------------
 
 
@@ -308,18 +523,16 @@ def execute_nova_tool(
     tool_name: str,
     arguments: Optional[Dict[str, Any]] = None,
     last_jobs: Optional[List[Dict[str, Any]]] = None,
+    active_exam_id: Optional[str] = None,
+    verify_origin: Optional[str] = None,
     current_user: Optional[UserProfile] = None,
 ) -> Dict[str, Any]:
-    """
-    ينفّذ أداة حقيقية على قاعدة بيانات RULE BRIDGE ويرجع:
-      - tool_result: ملخص JSON منظّم يُعاد لـ Gemini ليتحدث عنه بطلاقة طبيعية
-      - ui_payload: بيانات واجهة فورية (jobs / official_doc / action / applied_application / mood / suggestions)
-    """
     args = dict(arguments or {})
     prev_jobs = list(last_jobs or [])
     name = (tool_name or "").strip()
+    origin_url = (verify_origin or "https://rule-bridge.vercel.app").strip()
 
-    # ---- أداة 1: البحث الحقيقي الموثّق عن الوظائف ----
+    # ---- أداة 1: البحث وعرض الوظائف الحقيقية مع اسم الشركة والموقع ----
     if name == "search_real_jobs":
         raw_q = str(args.get("query") or "").strip()
         pwd_only = bool(args.get("pwd_only"))
@@ -327,17 +540,16 @@ def execute_nova_tool(
         student_only = bool(args.get("student_only"))
         free_only = bool(args.get("free_training_only"))
 
-        # لو الاستعلام مجرد اسم الفلتر نفسه (مثل "ذوي الهمم" أو "أونلاين") نفرّغه ليُرجع كل وظائف الفلتر بدقة
-        generic_filter_words = {
-            "ذوي الهمم", "ذوى الهمم", "مكفوفين", "للمكفوفين", "المكفوفين", "اعاقة", "إعاقة",
-            "أونلاين", "اونلاين", "عن بعد", "remote", "online",
-            "طلاب", "للطلاب", "طالب", "تدريب مجاني", "تدريبات مجانية", "وظائف", "شغل",
-        }
-        clean_q = "" if raw_q.lower() in generic_filter_words else raw_q
+        clean_q = _normalize_generic_query(raw_q)
+
+        # لو المستخدم كفيف/ذوي همم ولم يحدد مجالاً وطلب "وظائف مناسبة لي" نراعي ملفه تلقائيًا
+        if not clean_q and not any((pwd_only, remote_only, student_only, free_only)) and current_user and current_user.is_pwd:
+            pwd_only = True
 
         cards: List[Dict[str, Any]] = []
         alternatives: List[Dict[str, Any]] = []
 
+        # 1) فحص قاعدة الوظائف المصرية أولاً (فوري وموثّق)
         if pwd_only or remote_only or student_only or free_only or not clean_q:
             res = jobs_service.search_jobs(
                 db,
@@ -350,8 +562,21 @@ def execute_nova_tool(
                 user_email=current_user.email if current_user else None,
             )
             raw_jobs = (res.get("jobs") or [])[:3]
+            if not raw_jobs and clean_q and any((pwd_only, remote_only, student_only, free_only)):
+                res = jobs_service.search_jobs(
+                    db,
+                    q="",
+                    student_only=student_only,
+                    remote_only=remote_only,
+                    pwd_only=pwd_only,
+                    free_training_only=free_only,
+                    profile_id=current_user.id if current_user else None,
+                    user_email=current_user.email if current_user else None,
+                )
+                raw_jobs = (res.get("jobs") or [])[:3]
             cards = [_compact_job_card(j, i + 1) for i, j in enumerate(raw_jobs)]
 
+        # 2) لو فيه مسمى محدد -> بحث حي في الشركات المصرية + المنصات العالمية
         if not cards and clean_q:
             live = live_jobs_service.smart_live_job_search(
                 db,
@@ -364,17 +589,35 @@ def execute_nova_tool(
             cards = [_compact_job_card(j, i + 1) for i, j in enumerate(found_jobs)]
             alternatives = (live.get("alternatives") or [])[:3]
 
+        # 3) لو طلب المستخدم "الوظائف المتاحة" أو فلتر رجّع 0 بدون مسمى محدد -> اعرض أفضل 3 فرص مفتوحة متوافقة مع مهاراته
+        if not cards and not clean_q:
+            res_any = jobs_service.search_jobs(
+                db,
+                q="",
+                profile_id=current_user.id if current_user else None,
+                user_email=current_user.email if current_user else None,
+            )
+            cards = [_compact_job_card(j, i + 1) for i, j in enumerate((res_any.get("jobs") or [])[:3])]
+
         if cards:
+            top = cards[0]
             return {
                 "tool_result": {
                     "found": True,
+                    "displayed_in_chat": True,
                     "count": len(cards),
+                    "top_job_pitch_hint": (
+                        f"الوظائف ظهرت الآن في الشات وعلى الشاشة. اذكر للمستخدم بالاسم: "
+                        f"وظيفة «{top['title']}» منزلاها شركة «{top['company_name']}» على {top['platform_label']} "
+                        f"بمرتب {top['salary_range'] or 'تنافسي'}، واسأله: تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار بتاعها الأول بالصوت؟"
+                    ),
                     "jobs": [
                         {
                             "rank": c["rank"],
                             "id": c["id"],
                             "title": c["title"],
                             "company": c["company_name"],
+                            "platform": c["platform_label"],
                             "work_mode": c["work_mode_label"],
                             "city": c["city"],
                             "salary": c["salary_range"],
@@ -390,9 +633,9 @@ def execute_nova_tool(
                     "jobs": cards,
                     "action": {"type": "jobs_found", "query": clean_q},
                     "suggestions": [
+                        "اعمل لي الاختبار الأول بالصوت",
                         "قدّم لي على الوظيفة الأولى",
                         "اعملي كورس تأهيلي للأولى",
-                        "اعملي اختبار AI للأولى",
                     ],
                 },
             }
@@ -412,11 +655,254 @@ def execute_nova_tool(
                 "alternatives": alternatives,
                 "action": {"type": "no_exact_jobs", "query": clean_q},
                 "suggestions": [f"ابحث عن {a}" for a in (alt_names[:2] or ["Frontend Developer", "Data Analyst"])]
-                + ([f"اعملي كورس لـ {clean_q[:22]}"] if clean_q else ["وظائف أونلاين"]),
+                + ["اعرض الوظائف المتاحة الآن"],
             },
         }
 
-    # ---- أداة 2: التقديم الحقيقي على الوظيفة ----
+    # ---- أداة 2: بدء اختبار صوتي تفاعلي كامل للمكفوفين ----
+    if name == "start_voice_exam":
+        job_rank = args.get("job_rank")
+        job_title_arg = str(args.get("job_title") or "").strip()
+        target_job: Optional[Dict[str, Any]] = None
+
+        if isinstance(job_rank, (int, float)) and 1 <= int(job_rank) <= len(prev_jobs):
+            target_job = prev_jobs[int(job_rank) - 1]
+        elif prev_jobs and not job_title_arg:
+            target_job = prev_jobs[0]
+
+        job_title = (target_job.get("title") if target_job else "") or job_title_arg or "Frontend Developer"
+        company_name = (target_job.get("company_name") if target_job else "") or "RULE BRIDGE Egypt"
+        job_id = str((target_job.get("id") if target_job else "") or "")
+        career_id = str((target_job.get("career_id") if target_job else "") or "")
+
+        row, questions = _create_voice_exam_record(
+            db,
+            job_title=job_title,
+            company_name=company_name,
+            job_id=job_id,
+            career_id=career_id,
+            current_user=current_user,
+        )
+        q1_view = _format_voice_question_view(questions[0], 1, len(questions))
+
+        return {
+            "tool_result": {
+                "ok": True,
+                "exam_id": row.id,
+                "job_id": job_id,
+                "job_title": row.job_title,
+                "company_name": row.company_name,
+                "total_questions": len(questions),
+                "current_question": q1_view,
+                "instruction_for_nova": (
+                    f"تم فتح الاختبار الصوتي على الشاشة ({len(questions)} أسئلة سريعة). "
+                    "اقرأ الآن السؤال الأول واختياراته الأربعة (أ، ب، ج، د) بصوت واضح وهادئ، واسأل المستخدم يختار أنهي إجابة بالصوت."
+                ),
+            },
+            "ui_payload": {
+                "intent": "voice_exam_started",
+                "mood": "happy",
+                "active_exam_id": row.id,
+                "voice_exam": {
+                    "status": "in_progress",
+                    "exam_id": row.id,
+                    "job_id": job_id,
+                    "job_title": row.job_title,
+                    "company_name": row.company_name,
+                    "answered_count": 0,
+                    "total_questions": len(questions),
+                    "current_question": q1_view,
+                    "last_feedback": None,
+                },
+                "suggestions": ["الإجابة أ", "الإجابة ب", "الإجابة ج", "الإجابة د"],
+            },
+        }
+
+    # ---- أداة 3: تسجيل إجابة صوتية على السؤال الحالي + الانتقال للسؤال التالي أو إصدار شهادة QR ----
+    if name == "answer_voice_exam_question":
+        exam_id = str(args.get("exam_id") or active_exam_id or "").strip()
+        row: Optional[GeneratedExam] = db.get(GeneratedExam, exam_id) if exam_id else None
+        if row is None and current_user is not None:
+            row = db.scalar(
+                select(GeneratedExam)
+                .where(
+                    GeneratedExam.source_type == "voice_exam",
+                    GeneratedExam.created_by_profile_id == current_user.id,
+                )
+                .order_by(GeneratedExam.created_at.desc())
+                .limit(1)
+            )
+        if row is None:
+            return {
+                "tool_result": {"ok": False, "error": "no_active_exam", "message": "لا يوجد اختبار صوتي مفتوح حاليًا. استدعِ start_voice_exam أولاً."},
+                "ui_payload": {"intent": "voice_exam_error", "mood": "idle"},
+            }
+
+        questions: List[Dict[str, Any]] = json.loads(row.questions_json or "[]")
+        if not questions:
+            return {"tool_result": {"ok": False, "error": "empty_exam"}, "ui_payload": {}}
+
+        try:
+            sel_idx = int(args.get("selected_option_index", 0))
+        except Exception:
+            sel_idx = 0
+        sel_idx = max(0, min(3, sel_idx))
+
+        # تحديد السؤال الجاري (أول سؤال لم يُجب عنه، أو question_number الممرر)
+        q_num_arg = args.get("question_number")
+        target_pos = -1
+        for i, q in enumerate(questions):
+            if q.get("user_answer") is None:
+                target_pos = i
+                break
+        if target_pos < 0:
+            if isinstance(q_num_arg, (int, float)) and 1 <= int(q_num_arg) <= len(questions):
+                target_pos = int(q_num_arg) - 1
+            else:
+                target_pos = len(questions) - 1
+
+        cur_q = questions[target_pos]
+        cur_q["user_answer"] = sel_idx
+        row.questions_json = json.dumps(questions, ensure_ascii=False)
+        db.add(row)
+        db.commit()
+
+        c_idx = int(cur_q.get("correct_idx", 0))
+        is_right = sel_idx == c_idx
+        opts = list(cur_q.get("options") or [])
+        chosen_letter = _AR_LETTERS[sel_idx] if sel_idx < 4 else str(sel_idx + 1)
+        correct_letter = _AR_LETTERS[c_idx] if c_idx < 4 else str(c_idx + 1)
+        correct_text = opts[c_idx] if 0 <= c_idx < len(opts) else ""
+
+        last_feedback = {
+            "question_number": target_pos + 1,
+            "is_correct": is_right,
+            "chosen_letter": chosen_letter,
+            "correct_letter": correct_letter,
+            "correct_text": correct_text,
+            "explanation": cur_q.get("explanation") or "",
+        }
+
+        # هل ما زالت هناك أسئلة متبقية؟
+        next_pos = next((i for i, q in enumerate(questions) if q.get("user_answer") is None), -1)
+        answered_cnt = sum(1 for q in questions if q.get("user_answer") is not None)
+
+        if next_pos >= 0:
+            next_q_view = _format_voice_question_view(questions[next_pos], next_pos + 1, len(questions))
+            return {
+                "tool_result": {
+                    "ok": True,
+                    "exam_id": row.id,
+                    "exam_finished": False,
+                    "answered_count": answered_cnt,
+                    "total_questions": len(questions),
+                    "previous_answer_feedback": last_feedback,
+                    "next_question": next_q_view,
+                    "instruction_for_nova": (
+                        ("إجابة صح! شجّع المستخدم في جملة قصيرة جدًا ثم اقرأ السؤال التالي واختياراته الأربعة (أ، ب، ج، د)."
+                         if is_right
+                         else f"قل له بهدوء إن الإجابة الصحيحة هي {correct_letter} ({correct_text}) في جملة قصيرة، ثم انتقل فورًا لقراءة السؤال التالي واختياراته الأربعة.")
+                    ),
+                },
+                "ui_payload": {
+                    "intent": "voice_exam_progress",
+                    "mood": "happy" if is_right else "idle",
+                    "active_exam_id": row.id,
+                    "voice_exam": {
+                        "status": "in_progress",
+                        "exam_id": row.id,
+                        "job_title": row.job_title,
+                        "company_name": row.company_name,
+                        "answered_count": answered_cnt,
+                        "total_questions": len(questions),
+                        "current_question": next_q_view,
+                        "last_feedback": last_feedback,
+                    },
+                    "suggestions": ["الإجابة أ", "الإجابة ب", "الإجابة ج", "الإجابة د"],
+                },
+            }
+
+        # انتهت كل الأسئلة! -> تصحيح رسمي من السيرفر وإصدار شهادة QR موثّقة حقيقية في قاعدة البيانات!
+        answers_map = {str(q["qid"]): int(q["user_answer"]) for q in questions if q.get("user_answer") is not None}
+        cert = ai_studio_service.submit_generated_ai_exam(
+            db,
+            exam_id=row.id,
+            payload=AiExamSubmitIn(
+                candidate_name=current_user.full_name if current_user else "متدرب RULE BRIDGE",
+                candidate_email=current_user.email if current_user else "",
+                profile_id=current_user.id if current_user else None,
+                answers=answers_map,
+                verify_origin=origin_url,
+            ),
+            current_user=current_user,
+        )
+
+        try:
+            meta_info = json.loads(row.skills_json or "{}")
+        except Exception:
+            meta_info = {}
+        linked_job_id = str(meta_info.get("job_id") or "")
+
+        return {
+            "tool_result": {
+                "ok": True,
+                "exam_id": row.id,
+                "exam_finished": True,
+                "previous_answer_feedback": last_feedback,
+                "passed": bool(cert.get("passed")),
+                "score": cert.get("score"),
+                "total_questions": cert.get("total_questions"),
+                "percentage": cert.get("percentage"),
+                "cert_code": cert.get("cert_code"),
+                "job_title": row.job_title,
+                "company_name": row.company_name,
+                "instruction_for_nova": (
+                    f"أعلن للمستخدم نتيجته بحماس: {cert.get('score')} من {cert.get('total_questions')} ({cert.get('percentage')}%)، "
+                    + (
+                        f"وبارك له على صدور شهادة QR المعتمدة كودها {cert.get('cert_code')}، "
+                        f"واسأله: تحب أقدّم لك دلوقتي على وظيفة {row.job_title} في {row.company_name} والشهادة تترفق معاها تلقائيًا؟"
+                        if cert.get("passed")
+                        else "وشجّعه بحرارة واسأله لو يحب نفتحله كورس تأهيلي سريع للمجال ده أو نعيد الاختبار."
+                    )
+                ),
+            },
+            "ui_payload": {
+                "intent": "voice_exam_completed",
+                "mood": "happy" if cert.get("passed") else "idle",
+                "active_exam_id": "",
+                "voice_exam": {
+                    "status": "completed",
+                    "exam_id": row.id,
+                    "job_id": linked_job_id,
+                    "job_title": row.job_title,
+                    "company_name": row.company_name,
+                    "answered_count": len(questions),
+                    "total_questions": len(questions),
+                    "last_feedback": last_feedback,
+                    "certificate": {
+                        "cert_code": cert.get("cert_code"),
+                        "percentage": cert.get("percentage"),
+                        "score": cert.get("score"),
+                        "total_questions": cert.get("total_questions"),
+                        "passed": bool(cert.get("passed")),
+                        "qr_svg": cert.get("qr_svg", ""),
+                        "verify_url": cert.get("verify_url", ""),
+                    },
+                },
+                "action": {
+                    "type": "open_verify",
+                    "cert_code": cert.get("cert_code", ""),
+                    "label": f"عرض الشهادة والـ QR ({cert.get('cert_code', '')})",
+                },
+                "suggestions": (
+                    ["آه قدّم لي على الوظيفة الآن بالشهادة", "بناء Basic ATS CV بالشهادة", "ورق مسوغات التعيين"]
+                    if cert.get("passed")
+                    else ["اعملي كورس تأهيلي سريع", "إعادة الاختبار الصوتي"]
+                ),
+            },
+        }
+
+    # ---- أداة 4: التقديم الحقيقي على الوظيفة (يرفق شهادات الـ QR تلقائيًا!) ----
     if name == "apply_to_job":
         if current_user is None:
             return {
@@ -426,7 +912,7 @@ def execute_nova_tool(
                     "mood": "idle",
                     "jobs": [],
                     "action": {"type": "open_auth", "label": "تسجيل الدخول للتقديم الفوري"},
-                    "suggestions": ["اعرض وظائف متاحة", "وظائف ذوي الهمم"],
+                    "suggestions": ["اعرض الوظائف المتاحة", "وظائف ذوي الهمم"],
                 },
             }
 
@@ -454,13 +940,13 @@ def execute_nova_tool(
 
         if not target_job:
             return {
-                "tool_result": {"ok": False, "error": "no_job_selected", "message": "لم يتم تحديد وظيفة بعد. اطلب من المستخدم اسم الوظيفة أولاً."},
+                "tool_result": {"ok": False, "error": "no_job_selected", "message": "لم يتم تحديد وظيفة بعد. استدعِ search_real_jobs أولاً لعرض الوظائف."},
                 "ui_payload": {
                     "intent": "apply_job",
                     "mood": "idle",
                     "jobs": [],
                     "action": None,
-                    "suggestions": ["وظائف ذوي الهمم", "شغل أونلاين", "وظائف Frontend"],
+                    "suggestions": ["اعرض الوظائف المتاحة الآن", "وظائف ذوي الهمم"],
                 },
             }
 
@@ -473,6 +959,7 @@ def execute_nova_tool(
                     "external": True,
                     "job_title": target_job.get("title"),
                     "company": target_job.get("company_name"),
+                    "platform": target_job.get("platform_label") or target_job.get("source_name"),
                     "message": "إعلان خارجي موثّق — تم تجهيز زر التقديم المباشر للمستخدم على الشاشة.",
                 },
                 "ui_payload": {
@@ -495,7 +982,7 @@ def execute_nova_tool(
                 job_id=jid,
                 payload=JobApplyIn(
                     profile_id=current_user.id,
-                    note="تقديم صوتي مباشر عبر مسؤول التوظيف الذكي NOVA (Gemini Live — Easy Way).",
+                    note="تقديم صوتي مباشر عبر مسؤول التوظيف الذكي NOVA 3.0 (Gemini Live — Easy Way).",
                 ),
                 current_user=current_user,
             )
@@ -506,6 +993,7 @@ def execute_nova_tool(
                     "job_title": app_rec["job_title"],
                     "company": app_rec["company_name"],
                     "attached_qr_certs": len(app_rec.get("cert_codes") or []),
+                    "cert_codes": app_rec.get("cert_codes") or [],
                 },
                 "ui_payload": {
                     "intent": "apply_job",
@@ -521,8 +1009,8 @@ def execute_nova_tool(
                         "label": "فتح لوحة متابعة الطلبات",
                     },
                     "suggestions": [
-                        f"اعملي اختبار AI لـ {app_rec['job_title'][:28]}",
                         "إيه مسوغات التعيين المطلوبة؟",
+                        "بناء Basic ATS CV",
                         "حالة طلباتي",
                     ],
                 },
@@ -542,7 +1030,7 @@ def execute_nova_tool(
                         "mood": "idle",
                         "jobs": [{**target_job, "already_applied": True}],
                         "action": {"type": "open_dashboard", "label": "متابعة طلباتي في لوحة التحكم"},
-                        "suggestions": ["حالة طلباتي", "شغل أونلاين"],
+                        "suggestions": ["حالة طلباتي", "اعرض وظائف أخرى"],
                     },
                 }
             return {
@@ -550,7 +1038,7 @@ def execute_nova_tool(
                 "ui_payload": {"intent": "apply_job", "mood": "idle", "jobs": [], "action": None},
             }
 
-    # ---- أداة 3: دليل الأوراق الرسمية المصرية ----
+    # ---- أداة 5: دليل الأوراق الرسمية المصرية ----
     if name == "get_official_docs":
         q = str(args.get("query") or "مسوغات التعيين").strip()
         res = guide_service.smart_search(db, q=q, use_ai=False, current_user=current_user)
@@ -590,11 +1078,11 @@ def execute_nova_tool(
                         "required_documents": docs,
                     },
                     "action": {"type": "open_docs", "query": q, "label": f"فتح دليل {title}"},
-                    "suggestions": ["مسوغات التعيين الكاملة", "نموذج 111 كشف طبي", "اعرض وظائف متاحة"],
+                    "suggestions": ["مسوغات التعيين الكاملة", "نموذج 111 كشف طبي", "اعرض الوظائف المتاحة"],
                 },
             }
         return {
-            "tool_result": {"found": False, "query": q, "message": "لم يظهر دليل مطابق بالضبط — أرشد المستخدم للأوراق الرسمية المعتادة في مصر."},
+            "tool_result": {"found": False, "query": q},
             "ui_payload": {
                 "intent": "official_docs",
                 "mood": "idle",
@@ -602,16 +1090,12 @@ def execute_nova_tool(
             },
         }
 
-    # ---- أداة 4: حالة طلبات وشهادات المستخدم ----
+    # ---- أداة 6: حالة طلبات وشهادات المستخدم ----
     if name == "get_my_status":
         if not current_user:
             return {
                 "tool_result": {"signed_in": False},
-                "ui_payload": {
-                    "intent": "my_status",
-                    "mood": "idle",
-                    "action": {"type": "open_auth", "label": "تسجيل الدخول"},
-                },
+                "ui_payload": {"intent": "my_status", "mood": "idle", "action": {"type": "open_auth", "label": "تسجيل الدخول"}},
             }
         apps = db.scalars(
             select(JobApplication)
@@ -648,11 +1132,11 @@ def execute_nova_tool(
                 "intent": "my_status",
                 "mood": "happy" if (apps or certs_cnt) else "idle",
                 "action": {"type": "open_dashboard", "label": "فتح لوحة متابعة حسابي"},
-                "suggestions": ["اعرض وظائف مناسبة لمهاراتي", "بناء Basic ATS CV"],
+                "suggestions": ["اعرض وظائف مناسبة لي", "بناء Basic ATS CV"],
             },
         }
 
-    # ---- أداة 5: فتح أدوات المنصة (كورس / اختبار / CV / دليل / لوحة) ----
+    # ---- أداة 7: فتح أدوات المنصة ----
     if name == "open_platform_feature":
         feat = str(args.get("feature") or "dashboard").strip().lower()
         role_t = str(args.get("job_title") or "Frontend Developer").strip()
@@ -674,7 +1158,7 @@ def execute_nova_tool(
                 "intent": f"open_{feat}",
                 "mood": "happy",
                 "action": chosen,
-                "suggestions": ["اعرض وظائف متاحة الآن", "بناء Basic ATS CV", "ورق مسوغات التعيين"],
+                "suggestions": ["اعرض الوظائف المتاحة", "بناء Basic ATS CV", "ورق مسوغات التعيين"],
             },
         }
 
@@ -682,7 +1166,7 @@ def execute_nova_tool(
 
 
 # ---------------------------------------------------------------------------
-# 4) إنشاء جلسة Gemini Live 1 الحقيقية عبر WebRTC + Ephemeral Auth Token
+# 5) إنشاء جلسة Gemini Live 1 الحقيقية عبر WebRTC + Ephemeral Auth Token
 # ---------------------------------------------------------------------------
 
 
@@ -692,6 +1176,7 @@ def create_nova_live_session(
     current_user: Optional[UserProfile] = None,
     voice_gender: str = "male",
     last_jobs: Optional[List[Dict[str, Any]]] = None,
+    active_exam_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     api_key, _ = get_gemini_runtime_credentials()
     if not api_key:
@@ -702,12 +1187,14 @@ def create_nova_live_session(
 
     v_meta = NOVA_VOICES.get("female" if voice_gender == "female" else "male", NOVA_VOICES["male"])
     fname = _first_name(current_user)
-    sys_inst = build_nova_system_instruction(current_user, last_jobs=last_jobs, for_live_voice=True)
+    sys_inst = build_nova_system_instruction(
+        current_user,
+        last_jobs=last_jobs,
+        active_exam_id=active_exam_id,
+        for_live_voice=True,
+    )
 
-    headers = {
-        "x-goog-api-key": api_key,
-        "Content-Type": "application/json",
-    }
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     create_payload: Dict[str, Any] = {
         "model": GEMINI_LIVE_MODEL,
         "store": False,
@@ -715,12 +1202,7 @@ def create_nova_live_session(
         "tools": NOVA_TOOLS,
         "generation_config": {
             "thinking_level": "minimal",
-            "speech_config": [
-                {
-                    "voice": v_meta["id"],
-                    "language": v_meta["language"],
-                }
-            ],
+            "speech_config": [{"voice": v_meta["id"], "language": v_meta["language"]}],
         },
     }
 
@@ -728,7 +1210,6 @@ def create_nova_live_session(
         with httpx.Client(timeout=15.0) as client:
             r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=create_payload)
             if r1.status_code != 200:
-                # محاولة ثانية بالصوت الافتراضي المضمون Fola إن لم يُقبل الصوت المخصص
                 fallback_payload = dict(create_payload)
                 fallback_payload["generation_config"] = {
                     "thinking_level": "minimal",
@@ -736,25 +1217,15 @@ def create_nova_live_session(
                 }
                 r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
                 if r1.status_code != 200:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f"تعذر بدء جلسة Gemini Live حاليًا (HTTP {r1.status_code}).",
-                    )
+                    raise HTTPException(status_code=502, detail=f"تعذر بدء جلسة Gemini Live حاليًا (HTTP {r1.status_code}).")
 
             interaction_id = str(r1.json().get("id") or "").strip()
             if not interaction_id:
                 raise HTTPException(status_code=502, detail="لم يُرجع Gemini معرّف جلسة صالحًا.")
 
-            r2 = client.post(
-                f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}/auth_tokens",
-                headers=headers,
-                json={},
-            )
+            r2 = client.post(f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}/auth_tokens", headers=headers, json={})
             if r2.status_code != 200:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"تعذر إصدار توكن الاتصال الصوتي الآمن (HTTP {r2.status_code}).",
-                )
+                raise HTTPException(status_code=502, detail=f"تعذر إصدار توكن الاتصال الصوتي الآمن (HTTP {r2.status_code}).")
             tok_data = r2.json()
             auth_token = str(tok_data.get("auth_token") or "").strip()
             if not auth_token:
@@ -766,9 +1237,9 @@ def create_nova_live_session(
 
     greeting_trigger = (
         f"رحّب بالمستخدم «{fname}» الآن بصوتك المصري الودود في جملتين قصيرتين فقط: "
-        f"قوله أهلاً يا {fname}، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي أقدر أساعدك في إيه النهارده؟"
+        f"قوله أهلاً يا {fname}، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي تحب أظهرلك أنسب الوظايف المتاحة ليك دلوقتي ولا محتاج مساعدة في إيه؟"
         if fname
-        else "رحّب بالمستخدم الآن بصوتك المصري الودود في جملتين قصيرتين فقط: قوله أهلاً بيك، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي أقدر أساعدك في إيه النهارده؟"
+        else "رحّب بالمستخدم الآن بصوتك المصري الودود في جملتين قصيرتين فقط: قوله أهلاً بيك، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي تحب أدورلك على وظايف مناسبة دلوقتي ولا أساعدك في إيه؟"
     )
 
     return {
@@ -786,7 +1257,7 @@ def create_nova_live_session(
 
 
 # ---------------------------------------------------------------------------
-# 5) توليد صوت مصري بشري عالي النقاء عبر Gemini 3.8 Flash-Lite TTS
+# 6) توليد صوت مصري بشري عبر Gemini 3.8 Flash-Lite TTS
 # ---------------------------------------------------------------------------
 
 
@@ -806,10 +1277,7 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
     if not api_key:
         raise HTTPException(status_code=503, detail="مفتاح Gemini API غير متاح لتوليد الصوت.")
 
-    headers = {
-        "x-goog-api-key": api_key,
-        "Content-Type": "application/json",
-    }
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     style_hint = "warm, natural, friendly Egyptian Arabic recruiter speaking clearly and conversationally"
 
     last_status = 502
@@ -830,9 +1298,7 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
                 }
             ],
             "response_format": {"type": "audio"},
-            "generation_config": {
-                "speech_config": [{"voice": v_meta["id"]}],
-            },
+            "generation_config": {"speech_config": [{"voice": v_meta["id"]}]},
         }
         try:
             with httpx.Client(timeout=18.0) as client:
@@ -859,7 +1325,7 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
 
 
 # ---------------------------------------------------------------------------
-# 6) المحادثة المباشرة مع Gemini (Direct Multi-Turn Agent + Native Function Calling)
+# 7) المحادثة المباشرة مع Gemini + Native Function Calling (للنص أو الاحتياطي)
 # ---------------------------------------------------------------------------
 
 
@@ -869,13 +1335,14 @@ def _call_direct_gemini_agent(
     message: str,
     history: List[Dict[str, str]],
     last_jobs: List[Dict[str, Any]],
+    active_exam_id: Optional[str],
+    verify_origin: Optional[str],
     current_user: Optional[UserProfile],
 ) -> Optional[Dict[str, Any]]:
     api_key, cascade = get_gemini_runtime_credentials()
     if not api_key or not cascade:
         return None
 
-    # للمحادثة السريعة نضع الموديلات الأكثر استقرارًا وسرعة أولاً حتى لا يعلّق المساعد أبدًا
     preferred = []
     for m in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-helium", "gemini-4-hydrogen"):
         if m in cascade and m not in preferred:
@@ -884,9 +1351,13 @@ def _call_direct_gemini_agent(
         if m not in preferred:
             preferred.append(m)
 
-    sys_inst = build_nova_system_instruction(current_user, last_jobs=last_jobs, for_live_voice=False)
+    sys_inst = build_nova_system_instruction(
+        current_user,
+        last_jobs=last_jobs,
+        active_exam_id=active_exam_id,
+        for_live_voice=False,
+    )
 
-    # بناء سجل محادثة طبيعي متعدد الأدوار
     hist_lines = []
     for h in (history or [])[-8:]:
         role_lbl = "المستخدم" if h.get("role") == "user" else "نوفا"
@@ -898,10 +1369,7 @@ def _call_direct_gemini_agent(
     else:
         user_input = message
 
-    headers = {
-        "x-goog-api-key": api_key,
-        "Content-Type": "application/json",
-    }
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
     for model_name in preferred[:3]:
         req_timeout = 18.0 if "flash-lite" in model_name else 7.0
@@ -930,7 +1398,6 @@ def _call_direct_gemini_agent(
                 steps1 = d1.get("steps") or []
                 fcs = [s for s in steps1 if isinstance(s, dict) and s.get("type") == "function_call"]
 
-                # حالة أ: Gemini ردّ مباشرة بطلاقة بدون الحاجة لأداة (دردشة ذكية / استشارة / تحضير مقابلة / سؤال عام)
                 if not fcs:
                     reply_raw, _ = _extract_gemini_steps(d1)
                     reply_clean = strip_emojis(reply_raw).strip()
@@ -945,10 +1412,9 @@ def _call_direct_gemini_agent(
                         "speech_text": _clean_for_speech(reply_clean),
                         "jobs": [],
                         "action": None,
-                        "suggestions": ["اعرض وظائف متاحة الآن", "وظائف ذوي الهمم", "حضرني للإنترفيو", "ورق كعب العمل"],
+                        "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "حضّرني للإنترفيو", "ورق كعب العمل"],
                     }
 
-                # حالة ب: Gemini استدعى أداة حقيقية أو أكثر -> ننفذها على DB ونعيد النتائج لـ Gemini ليصيغ ردًا بشريًا!
                 merged_ui: Dict[str, Any] = {
                     "intent": "conversation",
                     "mood": "happy",
@@ -958,6 +1424,7 @@ def _call_direct_gemini_agent(
                 }
                 fn_results_input: List[Dict[str, Any]] = []
                 cur_jobs = list(last_jobs)
+                cur_exam_id = active_exam_id
 
                 for fc in fcs[:3]:
                     fc_id = str(fc.get("id") or "")
@@ -968,13 +1435,18 @@ def _call_direct_gemini_agent(
                         tool_name=fc_name,
                         arguments=fc_args,
                         last_jobs=cur_jobs,
+                        active_exam_id=cur_exam_id,
+                        verify_origin=verify_origin,
                         current_user=current_user,
                     )
                     ui_p = exec_out.get("ui_payload") or {}
                     if ui_p.get("jobs"):
                         cur_jobs = ui_p["jobs"]
                         merged_ui["jobs"] = ui_p["jobs"]
-                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives"):
+                    if "active_exam_id" in ui_p:
+                        cur_exam_id = ui_p["active_exam_id"]
+                        merged_ui["active_exam_id"] = ui_p["active_exam_id"]
+                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam"):
                         if ui_p.get(k) is not None:
                             merged_ui[k] = ui_p[k]
                     if ui_p.get("suggestions"):
@@ -1006,12 +1478,20 @@ def _call_direct_gemini_agent(
                     reply_clean = strip_emojis(reply_raw).strip()
 
                 if not reply_clean:
-                    # صياغة احتياطية نظيفة لو رد Turn 2 كان فارغًا
-                    if merged_ui.get("applied_application"):
+                    if merged_ui.get("voice_exam"):
+                        ve = merged_ui["voice_exam"]
+                        if ve.get("status") == "completed" and ve.get("certificate"):
+                            c = ve["certificate"]
+                            reply_clean = f"ألف مبروك! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وكود شهادتك الموثّقة بـ QR هو {c['cert_code']}!"
+                        elif ve.get("current_question"):
+                            cq = ve["current_question"]
+                            reply_clean = f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
+                    elif merged_ui.get("applied_application"):
                         ap = merged_ui["applied_application"]
                         reply_clean = f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
                     elif merged_ui.get("jobs"):
-                        reply_clean = f"لقيتلك {len(merged_ui['jobs'])} فرص حقيقية مفتوحة دلوقتي وظهرتلك تحت بالتفاصيل — قولّي تحب نقدم على أنهي واحدة!"
+                        top = merged_ui["jobs"][0]
+                        reply_clean = f"لقيتلك وظيفة مناسبة جدًا: {top['title']} منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
                     else:
                         reply_clean = "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
 
@@ -1023,6 +1503,8 @@ def _call_direct_gemini_agent(
                     "reply_text": reply_clean,
                     "speech_text": _clean_for_speech(reply_clean),
                     "jobs": merged_ui.get("jobs", []),
+                    "voice_exam": merged_ui.get("voice_exam"),
+                    "active_exam_id": merged_ui.get("active_exam_id", cur_exam_id),
                     "official_doc": merged_ui.get("official_doc"),
                     "applied_application": merged_ui.get("applied_application"),
                     "alternatives": merged_ui.get("alternatives"),
@@ -1039,7 +1521,7 @@ def _call_direct_gemini_agent(
 
 
 # ---------------------------------------------------------------------------
-# 7) خط الدفاع الاحتياطي فقط في حالة عدم وجود مفتاح API (الاختبارات / الأوفلاين)
+# 8) خط الدفاع الاحتياطي فقط في حالة عدم وجود مفتاح API (الاختبارات / الأوفلاين)
 # ---------------------------------------------------------------------------
 
 
@@ -1048,11 +1530,60 @@ def _offline_fallback_nova(
     *,
     message: str,
     last_jobs: List[Dict[str, Any]],
+    active_exam_id: Optional[str],
+    verify_origin: Optional[str],
     current_user: Optional[UserProfile],
 ) -> Dict[str, Any]:
     msg = (message or "").strip()
     low = msg.lower()
     fname = _first_name(current_user) or "صديقي"
+
+    # إجابة على سؤال اختبار صوتي نشط
+    if active_exam_id:
+        idx = -1
+        if any(w in low for w in ("أ", "ا ", "الأول", "الاول", "1")):
+            idx = 0
+        elif any(w in low for w in ("ب", "الثاني", "التاني", "2")):
+            idx = 1
+        elif any(w in low for w in ("ج", "الثالث", "التالت", "3")):
+            idx = 2
+        elif any(w in low for w in ("د", "الرابع", "4")):
+            idx = 3
+        if idx >= 0:
+            out = execute_nova_tool(
+                db,
+                tool_name="answer_voice_exam_question",
+                arguments={"exam_id": active_exam_id, "selected_option_index": idx},
+                last_jobs=last_jobs,
+                active_exam_id=active_exam_id,
+                verify_origin=verify_origin,
+                current_user=current_user,
+            )
+            ui_p = out["ui_payload"]
+            ve = ui_p.get("voice_exam") or {}
+            if ve.get("status") == "completed" and ve.get("certificate"):
+                c = ve["certificate"]
+                reply = f"مبروك يا {fname}! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وصدرتلك شهادة QR كودها {c['cert_code']}!"
+            elif ve.get("current_question"):
+                cq = ve["current_question"]
+                reply = f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
+            else:
+                reply = "تم تسجيل إجابتك!"
+            return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
+
+    if any(w in low for w in ("اختبار", "امتحان", "اختبرني")):
+        out = execute_nova_tool(
+            db,
+            tool_name="start_voice_exam",
+            arguments={"job_rank": 1},
+            last_jobs=last_jobs,
+            verify_origin=verify_origin,
+            current_user=current_user,
+        )
+        ui_p = out["ui_payload"]
+        cq = (ui_p.get("voice_exam") or {}).get("current_question") or {}
+        reply = f"يلا نبدأ الاختبار الصوتي يا {fname}! السؤال 1: {cq.get('question', '')} — " + " | ".join(cq.get("options_spoken") or [])
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
     if any(w in low for w in ("قدّم", "قدم", "قدملي", "تقديم", "apply")):
         rank = 2 if any(w in low for w in ("الثانية", "التانية", "2")) else (3 if any(w in low for w in ("الثالثة", "التالتة", "3")) else 1)
@@ -1065,13 +1596,7 @@ def _offline_fallback_nova(
             reply = f"يا {fname}، أنت بالفعل مقدّم على «{tr.get('job_title')}» من قبل، تقدر تتابع حالتها من لوحة التحكم."
         else:
             reply = tr.get("message") or f"قولّي الأول اسم الوظيفة يا {fname} عشان أعرضهالك وأقدّم لك عليها فورًا."
-        return {
-            "engine": "builtin_fallback",
-            "model": "rule-bridge-local",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            **ui_p,
-        }
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
     if any(w in low for w in ("كعب عمل", "كعب العمل", "نموذج 111", "مسوغات", "فيش", "تأمينات", "برنت", "بطاقة", "أوراق")):
         out = execute_nova_tool(db, tool_name="get_official_docs", arguments={"query": msg}, last_jobs=last_jobs, current_user=current_user)
@@ -1083,13 +1608,7 @@ def _offline_fallback_nova(
                 reply += f" والخط الساخن الرسمي هو {tr['hotline']}."
         else:
             reply = f"أقدر أساعدك في أي ورقة رسمية مصرية يا {fname} زي كعب العمل أو نموذج 111 أو مسوغات التعيين."
-        return {
-            "engine": "builtin_fallback",
-            "model": "rule-bridge-local",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            **ui_p,
-        }
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
     if any(w in low for w in ("كورس", "كورسات", "roadmap", "خارطة طريق")):
         out = execute_nova_tool(db, tool_name="open_platform_feature", arguments={"feature": "course", "job_title": msg}, last_jobs=last_jobs, current_user=current_user)
@@ -1101,24 +1620,23 @@ def _offline_fallback_nova(
         rem = any(w in low for w in ("أونلاين", "اونلاين", "عن بعد", "remote", "البيت"))
         stu = any(w in low for w in ("طالب", "طلاب", "للطلاب"))
         free = any(w in low for w in ("تدريب مجاني", "منحة", "depi", "iti"))
-        q = "" if (pwd or rem or stu or free) else msg
         out = execute_nova_tool(
             db,
             tool_name="search_real_jobs",
-            arguments={"query": q, "pwd_only": pwd, "remote_only": rem, "student_only": stu, "free_training_only": free},
+            arguments={"query": msg, "pwd_only": pwd, "remote_only": rem, "student_only": stu, "free_training_only": free},
             last_jobs=last_jobs,
             current_user=current_user,
         )
         ui_p = out["ui_payload"]
         jobs = ui_p.get("jobs") or []
-        reply = (
-            f"لقيتلك {len(jobs)} فرص حقيقية مفتوحة الآن يا {fname}! شوف الكروت تحت وقولّي «قدّم لي على الأولى» وهنفّذها فورًا."
-            if jobs
-            else f"مفيش إعلانات مطابقة حاليًا يا {fname}، لكن جبتلك مجالات قريبة نقدر نبدأ فيها!"
-        )
+        if jobs:
+            top = jobs[0]
+            reply = f"يا {fname}، ظهرتلك الوظايف قدامك! لقيتلك وظيفة مناسبة جدًا: «{top['title']}» منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
+        else:
+            reply = f"مفيش إعلانات مطابقة حاليًا يا {fname}، لكن جبتلك مجالات قريبة نقدر نبدأ فيها!"
         return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
-    reply = f"أهلاً يا {fname}! أنا نوفا (NOVA) من فريق Easy Way. قولي بتدور على وظيفة إيه أو محتاج مساعدة في إيه النهارده؟"
+    reply = f"أهلاً يا {fname}! أنا نوفا (NOVA) من فريق Easy Way. قولي بتدور على وظيفة إيه أو تحب أظهرلك الوظايف المناسبة دلوقتي؟"
     return {
         "engine": "builtin_fallback",
         "model": "rule-bridge-local",
@@ -1128,7 +1646,7 @@ def _offline_fallback_nova(
         "speech_text": _clean_for_speech(reply),
         "jobs": [],
         "action": None,
-        "suggestions": ["وظائف ذوي الهمم", "شغل أونلاين", "وظائف Frontend", "ورق كعب العمل"],
+        "suggestions": ["اظهرلي الوظائف المناسبة لي", "وظائف ذوي الهمم", "شغل أونلاين", "ورق كعب العمل"],
     }
 
 
@@ -1138,9 +1656,10 @@ def nova_chat(
     message: str,
     history: Optional[List[Dict[str, str]]] = None,
     last_jobs: Optional[List[Dict[str, Any]]] = None,
+    active_exam_id: Optional[str] = None,
+    verify_origin: Optional[str] = None,
     current_user: Optional[UserProfile] = None,
 ) -> Dict[str, Any]:
-    """نقطة الدخول الموحدة لمحادثة NOVA: تتصل بـ Gemini مباشرة أولاً مع أدوات حقيقية، مع fallback آمن عند عدم توفر مفتاح."""
     msg = (message or "").strip()
     prev_jobs = list(last_jobs or [])
 
@@ -1149,6 +1668,8 @@ def nova_chat(
         message=msg,
         history=list(history or []),
         last_jobs=prev_jobs,
+        active_exam_id=active_exam_id,
+        verify_origin=verify_origin,
         current_user=current_user,
     )
     if direct is not None:
@@ -1158,5 +1679,7 @@ def nova_chat(
         db,
         message=msg,
         last_jobs=prev_jobs,
+        active_exam_id=active_exam_id,
+        verify_origin=verify_origin,
         current_user=current_user,
     )

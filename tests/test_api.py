@@ -2699,4 +2699,100 @@ def test_v62_nova_live_tool_executor_and_endpoints():
     assert t_feat.json()["ui_payload"]["action"]["type"] == "open_course"
 
 
+def test_v63_blind_voice_exam_qr_cert_and_auto_attach_apply():
+    # 1) تسجيل مستخدم كفيف
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "عماد ناجي — مستخدم كفيف",
+            "email": "emad.blind.v63@test.eg",
+            "password": "BlindVoice@123",
+            "role": "job_seeker",
+            "city": "القاهرة",
+            "skills": ["html_css", "javascript", "react"],
+            "is_pwd": True,
+        },
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['token']}"}
+
+    # 2) طلب عام بالعامية "اظهرلي الوظايف في الشات" -> لا يعيد 0 أبدًا ويُرجع وظائف حقيقية مع اسم الموقع والشركة
+    s_res = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "search_real_jobs", "arguments": {"query": "اظهرلي الوظايف في الشات"}},
+    )
+    assert s_res.status_code == 200
+    s_data = s_res.json()
+    assert s_data["tool_result"]["found"] is True
+    jobs = s_data["ui_payload"]["jobs"]
+    assert len(jobs) >= 1
+    assert jobs[0]["platform_label"]
+    assert s_data["tool_result"]["jobs"][0]["platform"]
+
+    # 3) بدء الاختبار الصوتي الكامل للوظيفة الأولى
+    ex_start = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "start_voice_exam", "arguments": {"job_rank": 1}, "last_jobs": jobs},
+    )
+    assert ex_start.status_code == 200
+    st_body = ex_start.json()
+    assert st_body["tool_result"]["ok"] is True
+    exam_id = st_body["tool_result"]["exam_id"]
+    assert exam_id.startswith("VEX-")
+    total_q = st_body["tool_result"]["total_questions"]
+    assert total_q == 4
+    assert len(st_body["tool_result"]["current_question"]["options"]) == 4
+
+    # قراءة الإجابات الصحيحة من جدول GeneratedExam لتجربة النجاح 100% بالصوت
+    from api.db import SessionLocal
+    from api.models import GeneratedExam
+    import json as _json
+
+    with SessionLocal() as db:
+        row = db.get(GeneratedExam, exam_id)
+        correct_list = [int(q["correct_idx"]) for q in _json.loads(row.questions_json)]
+
+    # 4) الإجابة صوتيًا على الأسئلة الأربعة واحدًا تلو الآخر
+    last_resp = None
+    for idx, c_ans in enumerate(correct_list, start=1):
+        ans_res = client.post(
+            "/api/ai/nova/tool",
+            headers=hdr,
+            json={
+                "tool_name": "answer_voice_exam_question",
+                "arguments": {"exam_id": exam_id, "selected_option_index": c_ans, "question_number": idx},
+                "last_jobs": jobs,
+                "active_exam_id": exam_id,
+                "verify_origin": "https://rule-bridge.vercel.app",
+            },
+        )
+        assert ans_res.status_code == 200
+        last_resp = ans_res.json()
+        if idx < total_q:
+            assert last_resp["tool_result"]["exam_finished"] is False
+            assert last_resp["tool_result"]["next_question"]["question_number"] == idx + 1
+
+    # 5) التأكد من إصدار شهادة QR حقيقية 100% في قاعدة البيانات
+    assert last_resp is not None
+    assert last_resp["tool_result"]["exam_finished"] is True
+    assert last_resp["tool_result"]["passed"] is True
+    assert last_resp["tool_result"]["percentage"] == 100
+    cert_code = last_resp["tool_result"]["cert_code"]
+    assert cert_code.startswith("RB-CERT-")
+    assert "<svg" in last_resp["ui_payload"]["voice_exam"]["certificate"]["qr_svg"]
+
+    # 6) التقديم الصوتي على نفس الوظيفة يرفق شهادة الـ QR الجديدة تلقائيًا!
+    ap_res = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "apply_to_job", "arguments": {"job_rank": 1}, "last_jobs": jobs},
+    )
+    assert ap_res.status_code == 200
+    ap_data = ap_res.json()
+    assert ap_data["tool_result"]["ok"] is True
+    assert cert_code in ap_data["tool_result"]["cert_codes"]
+
+
+
 

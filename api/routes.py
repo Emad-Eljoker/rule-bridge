@@ -171,15 +171,19 @@ def ai_ask(
 @router.post("/ai/nova/chat", tags=["المساعد الذكي AI"], summary="محادثة مباشرة مع Gemini عبر مسؤول التوظيف الذكي NOVA (Easy Way)")
 def ai_nova_chat(
     payload: schemas.NovaChatIn,
+    request: Request,
     current_user: Optional[UserProfile] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
     history_dicts = [turn.model_dump() for turn in payload.history]
+    origin = payload.verify_origin or str(request.base_url).rstrip("/")
     res = nova_service.nova_chat(
         db,
         message=payload.message,
         history=history_dicts,
         last_jobs=payload.last_jobs,
+        active_exam_id=payload.active_exam_id,
+        verify_origin=origin,
         current_user=current_user,
     )
     _log_user_action(
@@ -205,6 +209,7 @@ def ai_nova_live_session(
         current_user=current_user,
         voice_gender=payload.voice_gender,
         last_jobs=payload.last_jobs,
+        active_exam_id=payload.active_exam_id,
     )
     _log_user_action(
         db,
@@ -221,14 +226,18 @@ def ai_nova_live_session(
 @router.post("/ai/nova/tool", tags=["المساعد الذكي AI"], summary="تنفيذ أداة RULE BRIDGE حقيقية يستدعيها Gemini Live أثناء المكالمة الصوتية")
 def ai_nova_tool(
     payload: schemas.NovaToolExecIn,
+    request: Request,
     current_user: Optional[UserProfile] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
+    origin = payload.verify_origin or str(request.base_url).rstrip("/")
     res = nova_service.execute_nova_tool(
         db,
         tool_name=payload.tool_name,
         arguments=payload.arguments,
         last_jobs=payload.last_jobs,
+        active_exam_id=payload.active_exam_id,
+        verify_origin=origin,
         current_user=current_user,
     )
     _log_user_action(

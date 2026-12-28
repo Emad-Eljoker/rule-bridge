@@ -74,7 +74,9 @@
     state: "idle", // idle | connecting | listening | thinking | speaking | happy
     messages: [],
     lastJobs: [],
-    suggestions: ["وظائف ذوي الهمم", "شغل أونلاين", "حضّرني للإنترفيو", "ورق كعب العمل"],
+    activeExamId: "",
+    lastUserSpoken: "",
+    suggestions: ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "شغل أونلاين", "ورق كعب العمل"],
     voiceGender: (function () {
       try { return localStorage.getItem(VOICE_PREF_KEY) || "male"; } catch (e) { return "male"; }
     })(),
@@ -202,6 +204,14 @@
       muteMicBtn.hidden = !nova.liveActive;
       muteMicBtn.classList.toggle("is-muted", nova.micMuted);
       muteMicBtn.innerHTML = `${ico(nova.micMuted ? "micOff" : "mic", 20)}<span>${nova.micMuted ? "فتح المايك" : "كتم المايك"}</span>`;
+    }
+
+    const miniCallBtn = document.getElementById("nova-mini-call-btn");
+    if (miniCallBtn) {
+      miniCallBtn.classList.toggle("is-live", nova.liveActive);
+      miniCallBtn.innerHTML = nova.liveActive
+        ? `${ico("waves", 13)} <span>المكالمة نشطة</span>`
+        : `${ico("phone", 13)} <span>صوت حي</span>`;
     }
 
     if (liveBadge) {
@@ -482,6 +492,7 @@
         body: {
           voice_gender: nova.voiceGender,
           last_jobs: nova.lastJobs || [],
+          active_exam_id: nova.activeExamId || null,
         },
       });
     } catch (err) {
@@ -672,29 +683,34 @@
     if (!ev || typeof ev !== "object") return;
     const et = String(ev.event_type || "");
 
-    // 1) الترجمة النصية الحية لكلام المستخدم وكلام نوفا (Rolling Captions + Chat Sync)
+    // 1) الترجمة النصية الحية لكلام المستخدم وكلام نوفا (تجميع تراكمي صحيح لكل الدلتا بدون مسح!)
     if (et === "output.transcript.start" || et === "output.transcript.delta" || et === "output.transcript.stop") {
       const tid = String(ev.transcript_id || (ev.source || "model"));
       const src = ev.source === "user" ? "user" : "model";
       const piece = String(ev.text || "");
       let entry = nova.activeTranscripts[tid];
       if (!entry) {
-        entry = { source: src, msgIdx: -1, text: "" };
+        entry = { source: src, msgIdx: -1, finalText: "", interimText: "" };
         nova.activeTranscripts[tid] = entry;
       }
 
-      if (ev.transcription_type === "final" && piece) {
-        entry.text = piece;
-      } else if (piece) {
-        if (piece.startsWith(entry.text) && entry.text.length > 0) {
-          entry.text = piece;
+      if (piece) {
+        if (ev.transcription_type === "interim") {
+          entry.interimText = piece;
         } else {
-          entry.text = (entry.text + piece).replace(/\s{2,}/g, " ");
+          // gemini-live-1 يرسل كل مقطع بـ transcription_type="final" بشكل تراكمي متتابع!
+          if (entry.finalText && piece.startsWith(entry.finalText)) {
+            entry.finalText = piece;
+          } else {
+            entry.finalText = entry.finalText + piece;
+          }
+          entry.interimText = "";
         }
       }
 
-      const display = entry.text.trim();
+      const display = (entry.finalText + entry.interimText).replace(/\s{2,}/g, " ").trim();
       if (display) {
+        if (src === "user") nova.lastUserSpoken = display;
         updateLiveCaption(src === "user" ? "user" : "bot", display);
         if (entry.msgIdx < 0) {
           nova.messages.push({
@@ -813,6 +829,8 @@
           tool_name: toolName,
           arguments: args || {},
           last_jobs: nova.lastJobs || [],
+          active_exam_id: nova.activeExamId || null,
+          verify_origin: location.origin,
         },
       });
 
@@ -820,19 +838,37 @@
       if (Array.isArray(uiP.jobs) && uiP.jobs.length) {
         nova.lastJobs = uiP.jobs;
       }
+      if ("active_exam_id" in uiP) {
+        nova.activeExamId = uiP.active_exam_id || "";
+      }
       if (Array.isArray(uiP.suggestions) && uiP.suggestions.length) {
         nova.suggestions = uiP.suggestions;
         renderSuggestions();
       }
 
-      // عرض الكروت الحقيقية (الوظائف / الأوراق الرسمية / زر الإجراء) في الواجهة فورًا!
-      if ((uiP.jobs && uiP.jobs.length) || uiP.official_doc || (uiP.action && uiP.action.type && !["jobs_found", "no_exact_jobs"].includes(uiP.action.type))) {
+      // عرض الكروت الحقيقية (الوظائف / الاختبار الصوتي / شهادة QR / الأوراق الرسمية) في الواجهة فورًا!
+      const hasVisualCard = Boolean(
+        (uiP.jobs && uiP.jobs.length)
+        || uiP.voice_exam
+        || uiP.official_doc
+        || (uiP.action && uiP.action.type && !["jobs_found", "no_exact_jobs"].includes(uiP.action.type))
+      );
+      if (hasVisualCard) {
+        let cardHeading = "نتيجة جاهزة لك:";
+        if (uiP.voice_exam) {
+          cardHeading = uiP.voice_exam.status === "completed"
+            ? `نتيجة الاختبار الصوتي — ${uiP.voice_exam.job_title}`
+            : `الاختبار الصوتي المباشر (${uiP.voice_exam.current_question ? uiP.voice_exam.current_question.question_number : 1} من ${uiP.voice_exam.total_questions}) — ${uiP.voice_exam.job_title}`;
+        } else if (uiP.applied_application) {
+          cardHeading = `تم التقديم الفعلي بنجاح — رقم الطلب: ${uiP.applied_application.id}`;
+        } else if (uiP.jobs && uiP.jobs.length) {
+          cardHeading = `الفرص الحقيقية المفتوحة الآن (${uiP.jobs.length}):`;
+        }
         nova.messages.push({
           role: "assistant",
-          content: uiP.applied_application
-            ? `تم التقديم الفعلي بنجاح — رقم الطلب: ${uiP.applied_application.id}`
-            : (uiP.jobs && uiP.jobs.length ? `الفرص الحقيقية المفتوحة الآن (${uiP.jobs.length}):` : "نتيجة جاهزة لك:"),
+          content: cardHeading,
           jobs: uiP.jobs || [],
+          voice_exam: uiP.voice_exam || null,
           official_doc: uiP.official_doc || null,
           action: uiP.action || null,
           applied_application: uiP.applied_application || null,
@@ -840,9 +876,16 @@
         });
         renderMessages();
         renderVoiceStagePeek(uiP);
+
+        // لو المستخدم على الموبايل وطلب صراحةً إظهار الوظائف "في الشات" نفتح له تبويب الشات فورًا والمكالمة تظل شغالة!
+        const askedForChat = /شات|محادث|المحادث|اظهر|أظهر|وريني|شاشة/.test(nova.lastUserSpoken || "");
         if (nova.mobileTab === "voice") {
-          nova.unreadChatBadge += 1;
-          syncCallControlsUI();
+          if (askedForChat && uiP.jobs && uiP.jobs.length) {
+            setMobileTab("chat");
+          } else {
+            nova.unreadChatBadge += 1;
+            syncCallControlsUI();
+          }
         }
       }
 
@@ -866,10 +909,52 @@
     }
   }
 
-  // بطاقة معاينة مضغوطة على شاشة المكالمة الصوتية بالموبايل عند العثور على وظائف حقيقية
+  // بطاقة معاينة تفاعلية حية على شاشة المكالمة الصوتية (الوظائف / الاختبار الصوتي / شهادة QR)
   function renderVoiceStagePeek(uiP) {
     const slot = document.getElementById("nova-stage-peek");
-    if (!slot) return;
+    if (!slot || !uiP) return;
+
+    if (uiP.voice_exam) {
+      const ve = uiP.voice_exam;
+      slot.hidden = false;
+      if (ve.status === "completed" && ve.certificate) {
+        const c = ve.certificate;
+        slot.innerHTML = `
+          <div class="nova-peek-card is-success is-stack">
+            <div>
+              <b>${c.passed ? "مبروك! نجحت في الاختبار الصوتي" : "تم تصحيح الاختبار الصوتي"} (${c.percentage}%)</b>
+              <span>شهادة QR معتمدة: <b dir="ltr">${escHtml(c.cert_code)}</b> · ${c.score}/${c.total_questions}</span>
+            </div>
+            <div class="nova-peek-actions">
+              <button type="button" class="nova-mini-btn primary" data-nova-act="quick-apply" data-job-rank="0">${ico("check", 13)} تقديم بالشهادة</button>
+              <button type="button" class="nova-mini-btn" data-nova-act="switch-tab" data-tab="chat">عرض الـ QR</button>
+            </div>
+          </div>`;
+        return;
+      }
+      const cq = ve.current_question;
+      if (cq) {
+        const fbHtml = ve.last_feedback
+          ? `<div class="nova-peek-fb ${ve.last_feedback.is_correct ? "is-ok" : "is-warn"}">${ve.last_feedback.is_correct ? `${ico("check", 12)} السؤال السابق صحيح` : `الصحيح كان (${escHtml(ve.last_feedback.correct_letter)})`}</div>`
+          : "";
+        slot.innerHTML = `
+          <div class="nova-peek-card is-exam is-stack">
+            <div class="nova-peek-exam-head">
+              <b>اختبار صوتي: سؤال ${cq.question_number} من ${cq.total_questions}</b>
+              ${fbHtml}
+            </div>
+            <div class="nova-peek-q">${escHtml(cq.question)}</div>
+            <div class="nova-peek-opts">
+              ${(cq.options || []).map((o) => `
+                <button type="button" class="nova-peek-opt-btn" data-nova-act="voice-exam-pick" data-opt-idx="${o.index}" data-opt-letter="${escHtml(o.letter)}">
+                  <b>${escHtml(o.letter)}</b><span>${escHtml(o.text)}</span>
+                </button>`).join("")}
+            </div>
+          </div>`;
+        return;
+      }
+    }
+
     if (uiP.applied_application) {
       const ap = uiP.applied_application;
       slot.hidden = false;
@@ -881,11 +966,19 @@
       return;
     }
     if (Array.isArray(uiP.jobs) && uiP.jobs.length) {
+      const top = uiP.jobs[0];
       slot.hidden = false;
       slot.innerHTML = `
-        <div class="nova-peek-card">
-          <div><b>لقيتلك ${uiP.jobs.length} وظائف حقيقية!</b><span>${escHtml(uiP.jobs[0].title)} · ${escHtml(uiP.jobs[0].company_name)}</span></div>
-          <button type="button" class="nova-mini-btn primary" data-nova-act="switch-tab" data-tab="chat">عرض الكروت</button>
+        <div class="nova-peek-card is-stack">
+          <div>
+            <b>${escHtml(top.title)}</b>
+            <span>${escHtml(top.company_name)} · ${escHtml(top.platform_label || top.source_name || "")}</span>
+          </div>
+          <div class="nova-peek-actions">
+            <button type="button" class="nova-mini-btn primary" data-nova-act="start-voice-exam-now" data-job-rank="1">${ico("award", 13)} اختبار صوتي</button>
+            <button type="button" class="nova-mini-btn" data-nova-act="quick-apply" data-job-rank="0">${ico("check", 13)} تقديم فوري</button>
+            <button type="button" class="nova-mini-btn" data-nova-act="switch-tab" data-tab="chat">كل الوظائف (${uiP.jobs.length})</button>
+          </div>
         </div>`;
       return;
     }
@@ -899,6 +992,7 @@
                   data-act-type="${escHtml(uiP.action.type)}"
                   data-title="${escHtml(uiP.action.job_title || "")}"
                   data-career="${escHtml(uiP.action.career_id || "frontend")}"
+                  data-cert="${escHtml(uiP.action.cert_code || "")}"
                   data-query="${escHtml(uiP.action.query || "")}">فتح الآن</button>
         </div>`;
     }
@@ -945,11 +1039,16 @@
           message: text,
           history: historyPayload,
           last_jobs: nova.lastJobs || [],
+          active_exam_id: nova.activeExamId || null,
+          verify_origin: location.origin,
         },
       });
 
       if (Array.isArray(res.jobs) && res.jobs.length) {
         nova.lastJobs = res.jobs;
+      }
+      if ("active_exam_id" in res) {
+        nova.activeExamId = res.active_exam_id || "";
       }
       if (Array.isArray(res.suggestions) && res.suggestions.length) {
         nova.suggestions = res.suggestions;
@@ -961,6 +1060,7 @@
         content: replyTxt,
         speech: res.speech_text || replyTxt,
         jobs: res.jobs || [],
+        voice_exam: res.voice_exam || null,
         official_doc: res.official_doc || null,
         action: res.action || null,
         applied_application: res.applied_application || null,
@@ -1321,7 +1421,8 @@
                   <span class="nova-job-rank">#${j.rank || (jIdx + 1)}</span>
                   <div style="min-width:0;flex:1">
                     <b>${escHtml(j.title)}</b>
-                    <div class="nova-job-sub">${escHtml(j.company_name)} · ${escHtml(j.work_mode_label || j.city || "")}</div>
+                    <div class="nova-job-sub">${escHtml(j.company_name)} · ${escHtml(j.platform_label || j.source_name || "")}</div>
+                    <div class="nova-job-sub">${escHtml(j.work_mode_label || j.city || "")}</div>
                   </div>
                   ${j.is_pwd_friendly ? '<span class="nova-tag-pwd">ذوي الهمم</span>' : ""}
                 </div>
@@ -1333,15 +1434,59 @@
                       ? `<a class="nova-mini-btn primary" href="${escHtml(safeExternalUrl(j.apply_url))}" target="_blank" rel="noopener">${ico("external", 13)} تقديم مباشر</a>`
                       : `<button type="button" class="nova-mini-btn primary" data-nova-act="quick-apply" data-job-rank="${jIdx}">${ico("check", 13)} تقديم فوري</button>`)
                   }
+                  <button type="button" class="nova-mini-btn" data-nova-act="start-voice-exam-now" data-job-rank="${jIdx + 1}">
+                    ${ico("award", 13)} اختبار صوتي QR
+                  </button>
                   <button type="button" class="nova-mini-btn" data-nova-act="open-course" data-title="${escHtml(j.title)}" data-career="${escHtml(j.career_id || "frontend")}">
                     ${ico("play", 13)} كورس
-                  </button>
-                  <button type="button" class="nova-mini-btn" data-nova-act="open-exam" data-title="${escHtml(j.title)}" data-career="${escHtml(j.career_id || "frontend")}">
-                    ${ico("award", 13)} اختبار AI
                   </button>
                 </div>
               </div>`).join("")}
           </div>`;
+      }
+
+      if (m.voice_exam) {
+        const ve = m.voice_exam;
+        if (ve.status === "completed" && ve.certificate) {
+          const c = ve.certificate;
+          extras += `
+            <div class="nova-cert-card ${c.passed ? "is-passed" : ""}">
+              <div class="nova-cert-top">
+                <div>
+                  <span class="nova-cert-badge">${c.passed ? "شهادة QR معتمدة" : "تقرير الاختبار الصوتي"}</span>
+                  <b>${escHtml(ve.job_title)}</b>
+                  <div class="nova-job-sub">${escHtml(ve.company_name || "")} · النتيجة: ${c.score}/${c.total_questions} (${c.percentage}%)</div>
+                  <div class="nova-cert-code" dir="ltr">${escHtml(c.cert_code)}</div>
+                </div>
+                ${c.qr_svg ? `<div class="nova-cert-qr">${c.qr_svg}</div>` : ""}
+              </div>
+              <div class="nova-job-btns">
+                ${c.passed ? `<button type="button" class="nova-mini-btn primary" data-nova-act="quick-apply" data-job-rank="0">${ico("check", 13)} قدّم الآن بالشهادة</button>` : ""}
+                <button type="button" class="nova-mini-btn" data-nova-act="exec-action" data-act-type="open_verify" data-cert="${escHtml(c.cert_code)}">
+                  ${ico("award", 13)} عرض الشهادة الكاملة
+                </button>
+              </div>
+            </div>`;
+        } else if (ve.current_question) {
+          const cq = ve.current_question;
+          const pct = Math.round(((cq.question_number - 1) / Math.max(1, cq.total_questions)) * 100);
+          extras += `
+            <div class="nova-exam-card">
+              <div class="nova-exam-head">
+                <span>سؤال ${cq.question_number} من ${cq.total_questions}</span>
+                <span>${escHtml(cq.skill_label || "")}</span>
+              </div>
+              <div class="nova-exam-bar"><i style="width:${pct}%"></i></div>
+              ${ve.last_feedback ? `<div class="nova-peek-fb ${ve.last_feedback.is_correct ? "is-ok" : "is-warn"}">${ve.last_feedback.is_correct ? `${ico("check", 12)} إجابتك السابقة صحيحة` : `الصحيح للسؤال السابق كان (${escHtml(ve.last_feedback.correct_letter)})`}</div>` : ""}
+              <div class="nova-exam-q">${escHtml(cq.question)}</div>
+              <div class="nova-exam-opts">
+                ${(cq.options || []).map((o) => `
+                  <button type="button" class="nova-exam-opt-btn" data-nova-act="voice-exam-pick" data-opt-idx="${o.index}" data-opt-letter="${escHtml(o.letter)}">
+                    <b>${escHtml(o.letter)}</b><span>${escHtml(o.text)}</span>
+                  </button>`).join("")}
+              </div>
+            </div>`;
+        }
       }
 
       if (m.official_doc) {
@@ -1368,6 +1513,7 @@
                       data-act-type="${escHtml(a.type)}"
                       data-title="${escHtml(a.job_title || "")}"
                       data-career="${escHtml(a.career_id || "frontend")}"
+                      data-cert="${escHtml(a.cert_code || "")}"
                       data-query="${escHtml(a.query || "")}">
                 ${ico("sparkles", 13)} ${escHtml(a.label || "تنفيذ الآن")}
               </button>
@@ -1537,8 +1683,8 @@
                 <b>NOVA · Gemini AI</b>
                 <span id="nova-mini-status">جاهز للمكالمة الصوتية أو الكتابة</span>
               </div>
-              <button type="button" class="nova-mini-btn primary" data-nova-act="switch-tab" data-tab="voice">
-                ${ico("phone", 13)} صوت حي
+              <button type="button" class="nova-mini-btn primary" id="nova-mini-call-btn" data-nova-act="switch-tab" data-tab="voice">
+                ${ico("phone", 13)} <span>صوت حي</span>
               </button>
             </div>
 
@@ -1617,7 +1763,9 @@
         stopTtsAudio();
         nova.messages = [{ role: "assistant", content: welcomeShort, speech: welcomeShort }];
         nova.lastJobs = [];
-        nova.suggestions = ["وظائف ذوي الهمم", "شغل أونلاين", "حضّرني للإنترفيو", "ورق كعب العمل"];
+        nova.activeExamId = "";
+        nova.lastUserSpoken = "";
+        nova.suggestions = ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "شغل أونلاين", "ورق كعب العمل"];
         updateLiveCaption("", "");
         const peek = document.getElementById("nova-stage-peek");
         if (peek) { peek.hidden = true; peek.innerHTML = ""; }
@@ -1638,6 +1786,13 @@
         const rankIdx = Number(btn.getAttribute("data-job-rank"));
         const ordNames = ["الأولى", "الثانية", "الثالثة"];
         sendToNova("قدّم لي على الوظيفة " + (ordNames[rankIdx] || "الأولى"));
+      } else if (act === "start-voice-exam-now") {
+        const rank = Number(btn.getAttribute("data-job-rank") || 1);
+        const ordNames = ["الأولى", "الثانية", "الثالثة"];
+        sendToNova("اعمل لي الاختبار الصوتي للوظيفة " + (ordNames[rank - 1] || "الأولى"));
+      } else if (act === "voice-exam-pick") {
+        const letter = btn.getAttribute("data-opt-letter") || "أ";
+        sendToNova("الإجابة " + letter);
       } else if (act === "open-course" || act === "open-exam" || act === "exec-action") {
         const type = act === "open-course" ? "open_course"
           : act === "open-exam" ? "open_exam"
@@ -1646,6 +1801,7 @@
           type: type,
           job_title: btn.getAttribute("data-title") || "",
           career_id: btn.getAttribute("data-career") || "frontend",
+          cert_code: btn.getAttribute("data-cert") || "",
           query: btn.getAttribute("data-query") || "",
         };
         closeNovaModal();

@@ -7669,3 +7669,167 @@ body.nova-open {
     padding: 12px;
   }
 }
+
+/* ---- بطاقات الاختبار الصوتي الحي وشهادة الـ QR داخل NOVA 3.0 ---- */
+.nova-peek-card.is-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.nova-peek-card.is-exam {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+.nova-peek-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nova-peek-exam-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nova-peek-fb {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.nova-peek-fb.is-ok {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+.nova-peek-fb.is-warn {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+.nova-peek-q,
+.nova-exam-q {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.55;
+}
+.nova-peek-opts,
+.nova-exam-opts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.nova-peek-opt-btn,
+.nova-exam-opt-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: #081326;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 0.82rem;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.nova-peek-opt-btn:hover,
+.nova-exam-opt-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(29, 78, 216, 0.28);
+  color: #ffffff;
+}
+.nova-peek-opt-btn b,
+.nova-exam-opt-btn b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.nova-exam-card {
+  margin-top: 10px;
+  background: #081326;
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nova-exam-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+.nova-exam-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+.nova-exam-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #34d399);
+}
+
+.nova-cert-card {
+  margin-top: 10px;
+  background: linear-gradient(135deg, #071b2e 0%, #0a2538 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.55);
+  border-radius: 12px;
+  padding: 12px;
+}
+.nova-cert-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nova-cert-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  margin-bottom: 4px;
+}
+.nova-cert-code {
+  margin-top: 4px;
+  font-family: monospace;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #7dd3fc;
+}
+.nova-cert-qr {
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 4px;
+}
+.nova-cert-qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.nova-mini-btn.primary.is-live {
+  background: #059669;
+  border-color: #34d399;
+}

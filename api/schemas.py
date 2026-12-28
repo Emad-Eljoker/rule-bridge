@@ -826,6 +826,8 @@ class NovaChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=1200)
     history: List[AIChatTurnIn] = Field(default_factory=list)
     last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+    active_exam_id: Optional[str] = Field(default=None, max_length=40)
+    verify_origin: Optional[str] = Field(default=None, max_length=240)
 
     @field_validator("message")
     @classmethod
@@ -839,12 +841,15 @@ class NovaChatIn(BaseModel):
 class NovaLiveSessionIn(BaseModel):
     voice_gender: Literal["male", "female"] = "male"
     last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+    active_exam_id: Optional[str] = Field(default=None, max_length=40)
 
 
 class NovaToolExecIn(BaseModel):
     tool_name: str = Field(min_length=2, max_length=64)
     arguments: Dict[str, Any] = Field(default_factory=dict)
     last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+    active_exam_id: Optional[str] = Field(default=None, max_length=40)
+    verify_origin: Optional[str] = Field(default=None, max_length=240)
 
 
 class NovaTtsIn(BaseModel):
