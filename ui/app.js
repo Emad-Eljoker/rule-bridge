@@ -9961,6 +9961,8 @@
       window.RuleBridgeNova.init({
         getProfile: () => state.profile,
         api: api,
+        apiBase: () => API_BASE,
+        getToken: () => state.token,
         toast: toast,
         navigateAction: (act) => {
           if (!act || !act.type) return;

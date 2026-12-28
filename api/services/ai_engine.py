@@ -208,6 +208,7 @@ _AI_CACHE_MAX_ITEMS = 256
 
 # تهدئة مؤقتة لأداة google_search عند تجاوز حصة الباقة المجانية (10 دقائق)
 _SEARCH_TOOL_COOLDOWN_UNTIL: float = 0.0
+_MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
 
 # محدد سرعة خفيف لكل IP لحماية مفتاح الـ AI بعد النشر (30 طلبًا حيًا / دقيقة)
 _IP_RATE_BUCKETS: Dict[str, Deque[float]] = {}
@@ -219,7 +220,23 @@ def clear_ai_runtime_caches() -> None:
     """يمسح الكاش المؤقت للاستجابات وأداة البحث عند تغيير الإعدادات."""
     global _SEARCH_TOOL_COOLDOWN_UNTIL
     _AI_RESPONSE_CACHE.clear()
+    _MODEL_COOLDOWN_UNTIL.clear()
     _SEARCH_TOOL_COOLDOWN_UNTIL = 0.0
+
+
+def mark_gemini_model_cooldown(model_name: str, seconds: float = 120.0) -> None:
+    """يؤجل مؤقتًا أي موديل يرد بـ 503/429 لتجنب التعليق والانتقال فورًا للموديل الأسرع."""
+    if model_name:
+        _MODEL_COOLDOWN_UNTIL[model_name] = time.monotonic() + float(seconds)
+
+
+def get_gemini_runtime_credentials() -> Tuple[str, List[str]]:
+    """يرجع (مفتاح Gemini الفعّال، سلسلة الموديلات السريعة المرتبة بالجاهزية الحالية)."""
+    eff, _ = _effective_config()
+    api_key = (eff.get("gemini_api_key") or "").strip()
+    if not api_key or eff.get("provider") == "builtin":
+        return "", []
+    return api_key, _build_gemini_cascade(eff.get("gemini_model") or DEFAULT_GEMINI_MODEL)
 
 
 def _check_rate_limit(client_ip: str) -> bool:
@@ -1112,11 +1129,14 @@ def _extract_gemini_steps(resp_json: Dict[str, Any]) -> Tuple[str, List[Dict[str
 
 def _build_gemini_cascade(selected_model: str) -> List[str]:
     norm_model, _ = normalize_gemini_model(selected_model)
-    order: List[str] = [norm_model]
+    raw_order: List[str] = [norm_model]
     for m in GEMINI_FAILOVER_ORDER:
-        if m not in order:
-            order.append(m)
-    return order[:3]
+        if m not in raw_order:
+            raw_order.append(m)
+    now = time.monotonic()
+    healthy = [m for m in raw_order if now >= _MODEL_COOLDOWN_UNTIL.get(m, 0.0)]
+    cooled = [m for m in raw_order if m not in healthy]
+    return (healthy + cooled)[:4]
 
 
 def _call_gemini(
@@ -1182,10 +1202,14 @@ def _call_gemini(
                 last_err = f"Gemini HTTP {resp.status_code}"
                 if resp.status_code in {401, 403}:
                     return None, [], last_err, cand_model
-                if resp.status_code in {404, 429, 500, 502, 503, 504}:
+                if resp.status_code in {429, 500, 502, 503, 504}:
+                    mark_gemini_model_cooldown(cand_model, 120.0)
+                    continue
+                if resp.status_code == 404:
                     continue
                 return None, [], last_err, cand_model
         except httpx.TimeoutException:
+            mark_gemini_model_cooldown(cand_model, 60.0)
             last_err = f"انتهت مهلة الاتصال بـ Gemini ({cand_model})"
             continue
         except Exception as exc:
@@ -1230,7 +1254,10 @@ def call_gemini_custom_json(
                         return parsed
                 elif resp.status_code in {401, 403}:
                     return None
+                elif resp.status_code in {429, 500, 502, 503, 504}:
+                    mark_gemini_model_cooldown(cand_model, 120.0)
         except Exception:
+            mark_gemini_model_cooldown(cand_model, 60.0)
             continue
     return None
 

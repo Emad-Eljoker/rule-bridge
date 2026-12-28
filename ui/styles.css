@@ -6839,15 +6839,16 @@ html.theme-dark .intent-card-btn.active {
   color: #ffffff;
 }
 
-/* نافذة استوديو NOVA التفاعلية الحية */
+/* نافذة استوديو NOVA 2.0 التفاعلية الحية (Mobile-First 100dvh + Desktop Dual-Pane) */
 body.nova-open {
   overflow: hidden;
+  overscroll-behavior: none;
 }
 .nova-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(2, 6, 23, 0.78);
+  background: rgba(2, 6, 23, 0.8);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
@@ -6861,13 +6862,13 @@ body.nova-open {
 }
 
 .nova-studio-modal {
-  width: min(1060px, 100%);
-  height: min(690px, calc(100vh - 32px));
+  width: min(1080px, 100%);
+  height: min(710px, calc(100dvh - 32px));
   background: #071122;
   color: #f1f5f9;
-  border: 1px solid rgba(56, 189, 248, 0.32);
+  border: 1px solid rgba(56, 189, 248, 0.34);
   border-radius: 16px;
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(14, 165, 233, 0.15);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(14, 165, 233, 0.16);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -6877,55 +6878,83 @@ body.nova-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 18px;
+  gap: 10px;
+  padding: 11px 16px;
   background: #040b18;
   border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+  flex: 0 0 auto;
 }
 .nova-brand-row {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
+  min-width: 0;
+}
+.nova-brand-copy {
+  min-width: 0;
+}
+.nova-brand-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .nova-online-pulse {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #22c55e;
   box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.22);
-  flex: 0 0 11px;
+  flex: 0 0 10px;
 }
 .nova-brand-title {
-  display: block;
-  font-size: 1rem;
+  font-size: 1.02rem;
   font-weight: 800;
   color: #ffffff;
-  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+.nova-engine-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+.nova-engine-badge.is-live {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+  color: #6ee7b7;
 }
 .nova-brand-sub {
   display: block;
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nova-head-controls {
   display: flex;
   align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .nova-ctrl-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 8px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.26);
   background: rgba(15, 23, 42, 0.85);
   color: #e2e8f0;
   font-family: inherit;
-  font-size: 0.79rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
@@ -6934,22 +6963,17 @@ body.nova-open {
   background: rgba(30, 58, 138, 0.55);
   border-color: rgba(56, 189, 248, 0.55);
 }
-.nova-ctrl-btn.is-on {
-  background: rgba(14, 165, 233, 0.22);
-  border-color: #38bdf8;
-  color: #7dd3fc;
-}
 .nova-ctrl-btn.is-muted {
   background: rgba(239, 68, 68, 0.18);
   border-color: rgba(248, 113, 113, 0.55);
   color: #fca5a5;
 }
 .nova-close-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.26);
-  background: rgba(30, 41, 59, 0.7);
+  background: rgba(30, 41, 59, 0.72);
   color: #e2e8f0;
   display: inline-grid;
   place-items: center;
@@ -6961,64 +6985,155 @@ body.nova-open {
   color: #ffffff;
 }
 
-/* جسم الاستوديو (عمودين: مسرح NOVA + المحادثة الحية) */
+/* تبويبات الموبايل (تختفي تلقائيًا على الديسكتوب) */
+.nova-mobile-tabs {
+  display: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #060f1f;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  flex: 0 0 auto;
+}
+.nova-mob-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  position: relative;
+}
+.nova-mob-tab.active {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%);
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.32);
+}
+.nova-tab-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #022c22;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* شريط NOVA المصغّر أعلى المحادثة على الموبايل فقط */
+.nova-chat-mini-bar {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: #071428;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+  flex: 0 0 auto;
+}
+.nova-chat-mini-bar img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid #38bdf8;
+  background: #000;
+  flex: 0 0 36px;
+}
+.nova-chat-mini-bar b {
+  display: block;
+  font-size: 0.84rem;
+  color: #ffffff;
+}
+.nova-chat-mini-bar span {
+  display: block;
+  font-size: 0.74rem;
+  color: #93c5fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* جسم الاستوديو (ديسكتوب: عمودين متوازيين) */
 .nova-studio-body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 370px minmax(0, 1fr);
+  grid-template-columns: 385px minmax(0, 1fr);
 }
 
 /* مسرح شخصية NOVA الحية */
 .nova-stage-pane {
-  background: radial-gradient(circle at 50% 34%, #091d3a 0%, #030916 68%, #02050d 100%);
+  background: radial-gradient(circle at 50% 34%, #0a2042 0%, #030916 68%, #02050d 100%);
   border-inline-end: 1px solid rgba(56, 189, 248, 0.16);
-  padding: 22px 20px 18px;
+  padding: 20px 18px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  position: relative;
+  gap: 10px;
+  overflow-y: auto;
+}
+.nova-stage-center {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  margin: auto 0;
 }
 
 .nova-avatar-orbit {
   position: relative;
-  width: 268px;
-  height: 268px;
+  width: 248px;
+  height: 248px;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
 }
 .nova-audio-ring {
   position: absolute;
   inset: -6px;
   border-radius: 50%;
-  border: 2px solid rgba(56, 189, 248, 0.35);
-  box-shadow: 0 0 28px rgba(14, 165, 233, 0.22), inset 0 0 22px rgba(14, 165, 233, 0.14);
+  border: 2px solid rgba(56, 189, 248, 0.36);
+  box-shadow: 0 0 28px rgba(14, 165, 233, 0.24), inset 0 0 22px rgba(14, 165, 233, 0.14);
   transition: border-color 0.25s, box-shadow 0.25s;
   pointer-events: none;
 }
 .nova-stage-pane[data-state="listening"] .nova-audio-ring {
-  border-color: #38bdf8;
-  box-shadow: 0 0 38px rgba(56, 189, 248, 0.52), inset 0 0 24px rgba(56, 189, 248, 0.25);
+  border-color: #34d399;
+  box-shadow: 0 0 38px rgba(52, 211, 153, 0.5), inset 0 0 24px rgba(52, 211, 153, 0.22);
 }
 .nova-stage-pane[data-state="speaking"] .nova-audio-ring {
-  border-color: #0ea5e9;
-  box-shadow: 0 0 36px rgba(14, 165, 233, 0.45);
+  border-color: #38bdf8;
+  box-shadow: 0 0 42px rgba(56, 189, 248, 0.55);
 }
 .nova-stage-pane[data-state="happy"] .nova-audio-ring {
   border-color: #34d399;
-  box-shadow: 0 0 36px rgba(52, 211, 153, 0.48);
+  box-shadow: 0 0 38px rgba(52, 211, 153, 0.52);
+}
+.nova-stage-pane[data-state="connecting"] .nova-audio-ring {
+  border-color: #facc15;
+  box-shadow: 0 0 32px rgba(250, 204, 21, 0.35);
 }
 
 .nova-avatar-frame {
-  width: 256px;
-  height: 256px;
+  width: 236px;
+  height: 236px;
   border-radius: 50%;
   overflow: hidden;
   background: #000000;
-  border: 2px solid rgba(56, 189, 248, 0.42);
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.7);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
 }
 .nova-living-svg {
   width: 100%;
@@ -7033,13 +7148,13 @@ body.nova-open {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 1.2rem;
+  font-size: 1.18rem;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.04em;
 }
 .nova-team-pill {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
@@ -7049,19 +7164,22 @@ body.nova-open {
   letter-spacing: 0;
 }
 .nova-live-status {
-  margin-top: 6px;
+  margin-top: 5px;
   font-size: 0.84rem;
   font-weight: 600;
   color: #93c5fd;
   min-height: 22px;
+  padding: 0 6px;
 }
-.nova-live-status[data-state="listening"] { color: #38bdf8; }
+.nova-live-status[data-state="listening"] { color: #34d399; }
+.nova-live-status[data-state="speaking"] { color: #38bdf8; }
 .nova-live-status[data-state="happy"] { color: #34d399; }
-.nova-live-status[data-state="thinking"] { color: #fde047; }
+.nova-live-status[data-state="thinking"],
+.nova-live-status[data-state="connecting"] { color: #fde047; }
 
 /* موجات الصوت الحية */
 .nova-eq-bars {
-  height: 36px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7072,64 +7190,139 @@ body.nova-open {
   height: 6px;
   border-radius: 4px;
   background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 100%);
-  transition: height 0.07s linear;
+  transition: height 0.06s linear;
 }
+.nova-stage-pane[data-state="listening"] .nova-eq-bars span,
 .nova-stage-pane[data-state="happy"] .nova-eq-bars span {
   background: linear-gradient(180deg, #6ee7b7 0%, #059669 100%);
 }
 
-/* زر الميكروفون الضخم */
-.nova-mic-dock {
+/* الترجمة الحية (Rolling Live Captions) */
+.nova-live-caption {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #e2e8f0;
+  max-height: 76px;
+  overflow-y: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.nova-cap-tag {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.nova-cap-tag.is-bot {
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+}
+.nova-cap-tag.is-user {
+  background: rgba(37, 99, 235, 0.35);
+  color: #dbeafe;
+}
+
+/* معاينة سريعة للنتائج أثناء المكالمة */
+.nova-stage-peek {
+  width: 100%;
+}
+.nova-peek-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+.nova-peek-card.is-success {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.52);
+}
+.nova-peek-card b {
+  display: block;
+  font-size: 0.82rem;
+  color: #ffffff;
+}
+.nova-peek-card span {
+  display: block;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+/* شريط التحكم السفلي للمكالمة الصوتية الحية */
+.nova-call-dock {
   width: 100%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 8px;
 }
-.nova-mic-btn {
-  width: 100%;
+.nova-call-primary {
+  flex: 1 1 auto;
+  min-height: 48px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 13px 18px;
-  border-radius: 12px;
+  gap: 9px;
+  padding: 11px 16px;
+  border-radius: 13px;
   border: 1.5px solid #38bdf8;
-  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%);
+  background: linear-gradient(135deg, #059669 0%, #0284c7 100%);
   color: #ffffff;
   font-family: inherit;
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.35);
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.34);
   transition: transform 0.14s, box-shadow 0.16s, background 0.16s;
 }
-.nova-mic-btn:hover {
+.nova-call-primary:hover {
   transform: translateY(-1px);
   box-shadow: 0 12px 28px rgba(14, 165, 233, 0.45);
 }
-.nova-mic-btn.is-listening {
-  background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%);
+.nova-call-primary.is-live {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   border-color: #fca5a5;
-  animation: novaMicPulse 1.3s ease-in-out infinite;
+  box-shadow: 0 8px 22px rgba(220, 38, 38, 0.38);
 }
-@keyframes novaMicPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
-  50% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+.nova-call-primary.is-connecting {
+  background: linear-gradient(135deg, #1e3a8a 0%, #0369a1 100%);
+  opacity: 0.92;
+}
+.nova-call-secondary {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nova-call-secondary.is-muted {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #f87171;
+  color: #fecaca;
 }
 .nova-hotkey-hint {
   font-size: 0.72rem;
   color: #94a3b8;
   text-align: center;
-}
-.nova-hotkey-hint kbd {
-  background: rgba(30, 41, 59, 0.95);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-family: monospace;
-  font-size: 0.7rem;
-  color: #e2e8f0;
 }
 
 /* لوحة المحادثة والنتائج الحية */
@@ -7142,30 +7335,23 @@ body.nova-open {
 .nova-messages {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 18px;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 13px;
   scrollbar-width: thin;
   scrollbar-color: rgba(56, 189, 248, 0.35) #081326;
 }
-.nova-messages::-webkit-scrollbar {
-  width: 6px;
-}
-.nova-messages::-webkit-scrollbar-track {
-  background: #081326;
-}
-.nova-messages::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.35);
-  border-radius: 6px;
-}
-.nova-messages::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.6);
-}
+.nova-messages::-webkit-scrollbar { width: 6px; }
+.nova-messages::-webkit-scrollbar-track { background: #081326; }
+.nova-messages::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 6px; }
+.nova-messages::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
+
 .nova-msg {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 9px;
   max-width: 94%;
 }
 .nova-msg.is-user {
@@ -7173,23 +7359,24 @@ body.nova-open {
   flex-direction: row-reverse;
 }
 .nova-msg-ico {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   object-fit: cover;
   border: 1.5px solid #38bdf8;
   background: #000000;
-  flex: 0 0 34px;
+  flex: 0 0 32px;
 }
 .nova-msg-bubble {
   background: #12223d;
   border: 1px solid rgba(56, 189, 248, 0.22);
-  border-radius: 12px;
+  border-radius: 13px;
   padding: 11px 14px;
   color: #f1f5f9;
-  font-size: 0.92rem;
+  font-size: 0.93rem;
   line-height: 1.65;
   flex: 1 1 auto;
+  word-break: break-word;
 }
 .nova-msg.is-user .nova-msg-bubble {
   background: #1d4ed8;
@@ -7202,26 +7389,22 @@ body.nova-open {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 4px;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: #93c5fd;
 }
-.nova-msg.is-user .nova-msg-meta {
-  color: #dbeafe;
-}
+.nova-msg.is-user .nova-msg-meta { color: #dbeafe; }
 .nova-replay-btn {
   background: rgba(56, 189, 248, 0.14);
   border: 1px solid rgba(56, 189, 248, 0.32);
   color: #7dd3fc;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   display: inline-grid;
   place-items: center;
   cursor: pointer;
 }
-.nova-replay-btn:hover {
-  background: rgba(56, 189, 248, 0.28);
-}
+.nova-replay-btn:hover { background: rgba(56, 189, 248, 0.28); }
 
 /* كروت الوظائف الحقيقية داخل محادثة NOVA */
 .nova-jobs-list {
@@ -7255,19 +7438,11 @@ body.nova-open {
 }
 .nova-job-card b {
   display: block;
-  font-size: 0.88rem;
+  font-size: 0.89rem;
   color: #ffffff;
 }
-.nova-job-sub {
-  font-size: 0.77rem;
-  color: #94a3b8;
-}
-.nova-job-sal {
-  margin-top: 5px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #6ee7b7;
-}
+.nova-job-sub { font-size: 0.78rem; color: #94a3b8; }
+.nova-job-sal { margin-top: 5px; font-size: 0.79rem; font-weight: 700; color: #6ee7b7; }
 .nova-tag-pwd {
   font-size: 0.7rem;
   font-weight: 700;
@@ -7280,7 +7455,7 @@ body.nova-open {
 }
 .nova-job-btns,
 .nova-action-bar {
-  margin-top: 8px;
+  margin-top: 9px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7290,42 +7465,33 @@ body.nova-open {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
-  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(30, 41, 59, 0.85);
+  background: rgba(30, 41, 59, 0.88);
   color: #e2e8f0;
   font-family: inherit;
-  font-size: 0.77rem;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
   text-decoration: none;
 }
-.nova-mini-btn:hover {
-  border-color: #38bdf8;
-  color: #ffffff;
-}
-.nova-mini-btn.primary {
-  background: #1d4ed8;
-  border-color: #3b82f6;
-  color: #ffffff;
-}
-.nova-mini-btn.primary:hover {
-  background: #2563eb;
-}
+.nova-mini-btn:hover { border-color: #38bdf8; color: #ffffff; }
+.nova-mini-btn.primary { background: #1d4ed8; border-color: #3b82f6; color: #ffffff; }
+.nova-mini-btn.primary:hover { background: #2563eb; }
 .nova-applied-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 9px;
-  border-radius: 7px;
+  padding: 5px 10px;
+  border-radius: 8px;
   background: rgba(16, 185, 129, 0.2);
   color: #6ee7b7;
-  font-size: 0.77rem;
+  font-size: 0.78rem;
   font-weight: 700;
 }
 
-/* بطاقة الأوراق الرسمية داخل NOVA */
 .nova-doc-card {
   margin-top: 10px;
   background: #081326;
@@ -7333,95 +7499,72 @@ body.nova-open {
   border-radius: 10px;
   padding: 10px 12px;
 }
-.nova-doc-title {
-  font-weight: 800;
-  font-size: 0.86rem;
-  color: #ffffff;
-}
-.nova-doc-title span {
-  font-weight: 500;
-  color: #94a3b8;
-  font-size: 0.78rem;
-}
-.nova-doc-hot {
-  margin-top: 4px;
-  font-size: 0.78rem;
-  color: #6ee7b7;
-}
-.nova-doc-ul {
-  margin: 7px 0 0;
-  padding-inline-start: 18px;
-  font-size: 0.82rem;
-  color: #cbd5e1;
-}
-
-.nova-interim-bar {
-  padding: 8px 16px;
-  background: rgba(14, 165, 233, 0.16);
-  border-top: 1px solid rgba(56, 189, 248, 0.3);
-  color: #7dd3fc;
-  font-size: 0.84rem;
-  font-weight: 600;
-}
+.nova-doc-title { font-weight: 800; font-size: 0.86rem; color: #ffffff; }
+.nova-doc-title span { font-weight: 500; color: #94a3b8; font-size: 0.78rem; }
+.nova-doc-hot { margin-top: 4px; font-size: 0.78rem; color: #6ee7b7; }
+.nova-doc-ul { margin: 7px 0 0; padding-inline-start: 18px; font-size: 0.82rem; color: #cbd5e1; }
 
 .nova-sugs {
   display: flex;
   align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
-  padding: 10px 16px 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 9px 14px 8px;
   border-top: 1px solid rgba(56, 189, 248, 0.14);
   background: #081224;
+  flex: 0 0 auto;
 }
+.nova-sugs::-webkit-scrollbar { display: none; }
 .nova-sug-chip {
-  padding: 5px 11px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid rgba(56, 189, 248, 0.34);
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.92);
   color: #bae6fd;
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: 0.79rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s;
 }
-.nova-sug-chip:hover {
-  background: #0284c7;
-  color: #ffffff;
-}
+.nova-sug-chip:hover { background: #0284c7; color: #ffffff; }
 
 .nova-input-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px 14px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
   background: #040b18;
   border-top: 1px solid rgba(56, 189, 248, 0.16);
+  flex: 0 0 auto;
 }
 .nova-input-row input {
   flex: 1 1 auto;
-  height: 44px;
+  min-width: 0;
+  height: 46px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: #0d1c34;
   color: #f8fafc;
   font-family: inherit;
-  font-size: 0.92rem;
+  font-size: 16px; /* يمنع تكبير الشاشة التلقائي في iOS Safari */
 }
-.nova-input-row input::placeholder {
-  color: #94a3b8;
-}
+.nova-input-row input::placeholder { color: #94a3b8; }
 .nova-input-row input:focus {
   outline: none;
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 .nova-send-btn {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  border-radius: 10px;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  border-radius: 12px;
   border: 0;
   background: #1d4ed8;
   color: #ffffff;
@@ -7429,10 +7572,9 @@ body.nova-open {
   place-items: center;
   cursor: pointer;
 }
-.nova-send-btn:hover {
-  background: #2563eb;
-}
+.nova-send-btn:hover { background: #2563eb; }
 
+/* ---- تجربة الموبايل الأصلية الكاملة (Mobile Native-App Experience <= 900px) ---- */
 @media (max-width: 900px) {
   .nova-corner-anchor {
     position: static;
@@ -7440,37 +7582,90 @@ body.nova-open {
     display: flex;
     justify-content: center;
   }
+  .nova-launch-btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nova-backdrop {
+    padding: 0;
+    align-items: stretch;
+    background: #040b18;
+  }
   .nova-studio-modal {
-    height: calc(100vh - 20px);
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .nova-studio-head {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+  }
+  .nova-brand-sub {
+    display: none;
+  }
+  .nova-ctrl-btn span {
+    display: none;
+  }
+  .nova-ctrl-btn {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .nova-mobile-tabs {
+    display: grid;
   }
   .nova-studio-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
   }
-  .nova-stage-pane {
+  .nova-studio-modal[data-mobile-tab="voice"] .nova-stage-pane {
+    display: flex;
+    flex: 1 1 auto;
     border-inline-end: 0;
-    border-bottom: 1px solid rgba(56, 189, 248, 0.16);
-    padding: 12px 14px;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 10px;
+    padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .nova-studio-modal[data-mobile-tab="voice"] .nova-chat-pane {
+    display: none;
+  }
+  .nova-studio-modal[data-mobile-tab="chat"] .nova-stage-pane {
+    display: none;
+  }
+  .nova-studio-modal[data-mobile-tab="chat"] .nova-chat-pane {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .nova-chat-mini-bar {
+    display: flex;
   }
   .nova-avatar-orbit {
-    width: 112px;
-    height: 112px;
+    width: 212px;
+    height: 212px;
   }
   .nova-avatar-frame {
-    width: 106px;
-    height: 106px;
+    width: 200px;
+    height: 200px;
   }
-  .nova-eq-bars {
-    display: none;
+  .nova-call-dock {
+    padding-top: 6px;
   }
-  .nova-mic-dock {
-    flex: 1 1 200px;
+  .nova-call-primary,
+  .nova-call-secondary {
+    min-height: 52px;
+    font-size: 0.96rem;
   }
   .nova-hotkey-hint {
-    display: none;
+    font-size: 0.72rem;
+    opacity: 0.85;
+  }
+  .nova-msg {
+    max-width: 98%;
+  }
+  .nova-messages {
+    padding: 12px;
   }
 }

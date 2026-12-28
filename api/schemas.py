@@ -834,3 +834,19 @@ class NovaChatIn(BaseModel):
         if not cleaned:
             raise ValueError("يرجى قول أو كتابة رسالتك لنوفا أولاً")
         return cleaned
+
+
+class NovaLiveSessionIn(BaseModel):
+    voice_gender: Literal["male", "female"] = "male"
+    last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class NovaToolExecIn(BaseModel):
+    tool_name: str = Field(min_length=2, max_length=64)
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+    last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class NovaTtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=900)
+    voice_gender: Literal["male", "female"] = "male"

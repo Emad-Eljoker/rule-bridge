@@ -1,251 +1,201 @@
 """
-نوفا (NOVA) — مسؤول التوظيف الصوتي الذكي ومساعد الوصول الشامل (RULE BRIDGE v6.1 — Easy Way Team).
+NOVA 2.0 — مسؤول التوظيف الصوتي الذكي المباشر على Gemini Live & Gemini Interactions
+(RULE BRIDGE Enterprise v6.2 · Easy Way Development Team).
 
-يدير محادثة صوتية ونصية حقيقية ثنائية الاتجاه (بالعامية المصرية والعربية والإنجليزية):
-  1. يفهم هدف المستخدم (البحث عن وظيفة حقيقية، وظائف ذوي الهمم والمكفوفين، شغل أونلاين،
-     التقديم الفعلي بالصوت على أي وظيفة، فتح كورس تأهيلي، اختبار AI، بناء CV، أو الأوراق الرسمية المصرية).
-  2. يعتمد على Gemini AI (عبر call_gemini_custom_json) للفهم العميق للمحادثات الطبيعية،
-     مع محرك حتمي مصري سريع كخط دفاع احتياطي مضمون 100% لا يتوقف أبدًا.
-  3. ينفّذ إجراءات حقيقية على قاعدة البيانات (تقديم مباشر فعلي، قراءة طلبات وشهادات المستخدم،
-     والبحث الصادق 100% بدون أي وظائف وهمية).
-  4. يُنتج نصًا منطوقًا نقيًا (speech_text) خاليًا من الرموز والروابط لضمان نطق عربي طبيعي سلس.
+بنية متقدمة من 3 محركات Gemini أصلية متكاملة (بلا قوالب جامدة أو ردود بدائية):
+  1. Gemini Live 1 Native WebRTC (`POST /v1beta/interactions` + `auth_tokens`):
+     - محادثة صوتية حقيقية ثنائية الاتجاه بزمن استجابة لحظي زي ChatGPT Voice Mode
+     - أصوات مصرية طبيعية 100% (`ar-eg-techagent-12` رجالي / `ar-eg-techagent-6` نسائي)
+     - دعم 5 أدوات Function Calling حقيقية (`search_real_jobs`, `apply_to_job`,
+       `get_official_docs`, `get_my_status`, `open_platform_feature`) عبر DataChannel `"events"`
+     - يعمل مباشرة من المتصفح/الموبايل إلى Google WebRTC بدون كشف مفتاح API وبدون خادم بث
+  2. Direct Gemini Agentic Multi-Turn Chat (`POST /v1/interactions` + Native Function Calling):
+     - يرسل كل رسالة مباشرة إلى Gemini (`gemini-3.5-flash-lite` / `gemini-helium` / `gemini-3.1-flash-lite`)
+       مع سجل المحادثة الكامل وملف المستخدم، ويفهم أي سؤال عام أو مهني أو تقني بطلاقة بشرية تامة
+     - عند الحاجة لبيانات المنصة أو التقديم، يستدعي Gemini الأدوات الحقيقية تلقائيًا ثم يصيغ ردًا
+       مصريًا طبيعيًا ودافئًا مبنيًا على البيانات الفعلية بدون أي هلوسة أو اختلاق
+  3. Studio Egyptian Neural TTS (`POST /v1beta/interactions` — `gemini-3.8-flash-lite-tts`):
+     - يحوّل أي رد نصي إلى صوت مصري بشري طبيعي عالي النقاء (`audio/wav`) مع كاش ذكي للردود المتكررة
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import ExamAttempt, JobApplication, JobPosting, UserProfile
+from ..models import ExamAttempt, JobApplication, UserProfile
 from ..schemas import JobApplyIn
 from . import guide as guide_service
 from . import jobs as jobs_service
 from . import live_jobs as live_jobs_service
-from .ai_engine import call_gemini_custom_json, strip_emojis
+from .ai_engine import (
+    GEMINI_INTERACTIONS_URL,
+    _extract_gemini_steps,
+    get_gemini_runtime_credentials,
+    mark_gemini_model_cooldown,
+    strip_emojis,
+)
 from .careers import match_career
 
-_NOVA_NLU_SCHEMA: Dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "intent": {
-            "type": "string",
-            "enum": [
-                "search_jobs",
-                "apply_job",
-                "open_course",
-                "open_exam",
-                "open_cv",
-                "official_docs",
-                "my_status",
-                "greeting",
-                "advice",
-            ],
-        },
-        "search_query": {"type": "string"},
-        "filter_pwd": {"type": "boolean"},
-        "filter_remote": {"type": "boolean"},
-        "filter_student": {"type": "boolean"},
-        "filter_free_training": {"type": "boolean"},
-        "target_job_index": {"type": "integer"},
-        "reply_text": {"type": "string"},
-        "speech_text": {"type": "string"},
-        "mood": {"type": "string", "enum": ["idle", "happy", "thinking"]},
-        "follow_up_suggestions": {"type": "array", "items": {"type": "string"}},
+GEMINI_V1BETA_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GEMINI_LIVE_MODEL = "gemini-live-1"
+GEMINI_TTS_MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
+
+# أصوات Gemini المصرية الأصلية (Natural Egyptian Arabic ar-EG)
+NOVA_VOICES: Dict[str, Dict[str, str]] = {
+    "male": {
+        "id": "ar-eg-techagent-12",
+        "label": "صوت مصري رجالي (نوفا)",
+        "language": "ar-EG",
     },
-    "required": [
-        "intent",
-        "search_query",
-        "filter_pwd",
-        "filter_remote",
-        "filter_student",
-        "filter_free_training",
-        "target_job_index",
-        "reply_text",
-        "speech_text",
-        "mood",
-        "follow_up_suggestions",
-    ],
+    "female": {
+        "id": "ar-eg-techagent-6",
+        "label": "صوت مصري نسائي (نوفا)",
+        "language": "ar-EG",
+    },
 }
 
-_ORDINAL_PATTERNS: List[Tuple[int, str]] = [
-    (0, r"(?:الأولى|الاولى|الأول|الاول|أول\s+وظيفة|اول\s+وظيفة|أول\s+واحدة|اول\s+واحدة|رقم\s*1|رقم\s+واحد|\bfirst\b|\b#?1\b)"),
-    (1, r"(?:الثانية|التانية|الثاني|التاني|تاني\s+وظيفة|تاني\s+واحدة|رقم\s*2|رقم\s+اتنين|\bsecond\b|\b#?2\b)"),
-    (2, r"(?:الثالثة|التالتة|الثالث|التالت|تالت\s+وظيفة|تالت\s+واحدة|رقم\s*3|رقم\s+تلاتة|\bthird\b|\b#?3\b)"),
-    (3, r"(?:الرابعة|الرابع|رابع\s+وظيفة|رقم\s*4|\bfourth\b|\b#?4\b)"),
+# كاش خفيف لصوت الـ TTS (آخر 24 جملة لتسريع الترحيب والردود المتكررة)
+_TTS_CACHE: "OrderedDict[str, Tuple[bytes, str]]" = OrderedDict()
+_TTS_CACHE_MAX = 24
+
+
+# ---------------------------------------------------------------------------
+# 1) تعريف أدوات RULE BRIDGE الحقيقية (مشتركة بين Gemini Live و Gemini Chat)
+# ---------------------------------------------------------------------------
+
+NOVA_TOOLS: List[Dict[str, Any]] = [
+    {
+        "type": "function",
+        "name": "search_real_jobs",
+        "description": (
+            "Search REAL verified open jobs and free trainings on RULE BRIDGE Egypt and global remote boards. "
+            "Call this whenever the user asks for jobs, opportunities, remote work, student jobs, disability/PwD/blind-friendly jobs, or free trainings."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Specific job title or skill in Arabic or English, e.g. 'Frontend Developer', 'محاسب', 'QA', 'Data Analyst', or empty string if only filtering by category.",
+                },
+                "pwd_only": {
+                    "type": "boolean",
+                    "description": "True if user asks for jobs for people with disabilities (ذوي الهمم / المكفوفين / ضعاف البصر).",
+                },
+                "remote_only": {
+                    "type": "boolean",
+                    "description": "True if user asks for online / remote / work-from-home jobs.",
+                },
+                "student_only": {
+                    "type": "boolean",
+                    "description": "True if user asks for student-friendly / part-time university jobs.",
+                },
+                "free_training_only": {
+                    "type": "boolean",
+                    "description": "True if user asks for free trainings / scholarships like DEPI, ITI, NTI, Orange.",
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "name": "apply_to_job",
+        "description": (
+            "Submit a REAL job application on RULE BRIDGE on behalf of the signed-in user using their profile and verified QR certificates. "
+            "Call this when the user asks to apply for a job they saw (e.g. first job, second job, or a specific company/job_id)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "job_rank": {
+                    "type": "integer",
+                    "description": "1-based rank of the job from the most recently listed jobs (1 for الأولى, 2 for الثانية, 3 for الثالثة).",
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": "Optional exact job ID such as JOB-101 if known.",
+                },
+                "job_hint": {
+                    "type": "string",
+                    "description": "Optional company or job title mention if user didn't give a number.",
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "name": "get_official_docs",
+        "description": (
+            "Look up official Egyptian government hiring paperwork & documents (كعب عمل، نموذج 111 كشف طبي، فيش وتشبيه جنائي، "
+            "مسوغات التعيين الكاملة، برنت تأمينات، بطاقة رقم قومي، شهادة ميلاد، قيد جامعي، جواز سفر) with required papers, official portal, and hotline."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The official document or procedure in Arabic, e.g. 'كعب عمل', 'نموذج 111', 'مسوغات التعيين'.",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "type": "function",
+        "name": "get_my_status",
+        "description": "Check the signed-in user's real job applications, statuses, interview dates, and verified QR certificates count.",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
+        "type": "function",
+        "name": "open_platform_feature",
+        "description": (
+            "Prepare a direct action button to open a RULE BRIDGE tool for the user: "
+            "'course' (AI Course Roadmap + YouTube Playlist), 'exam' (AI Role Exam + QR Certificate), "
+            "'cv' (Basic ATS CV Builder), 'docs' (Official Paperwork Guide), or 'dashboard' (User Dashboard)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "feature": {
+                    "type": "string",
+                    "enum": ["course", "exam", "cv", "docs", "dashboard"],
+                },
+                "job_title": {
+                    "type": "string",
+                    "description": "Target role title for course or exam, e.g. 'Frontend Developer'.",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Optional search term if feature is 'docs'.",
+                },
+            },
+            "required": ["feature"],
+        },
+    },
 ]
 
-_PAPERWORK_KEYWORDS = (
-    "كعب عمل",
-    "كعب العمل",
-    "مكتب العمل",
-    "فيش",
-    "تشبيه",
-    "جنائي",
-    "نموذج 111",
-    "استمارة 111",
-    "كشف طبي",
-    "مسوغات",
-    "ورق الشغل",
-    "اوراق التعيين",
-    "أوراق التعيين",
-    "الأوراق الرسمية",
-    "الاوراق الرسمية",
-    "تأمينات",
-    "تامينات",
-    "برنت",
-    "بطاقة",
-    "الرقم القومي",
-    "شهادة ميلاد",
-    "جواز سفر",
-    "تجنيد",
-    "قيد جامعي",
-    "شهادة التخرج",
-)
 
-_PWD_KEYWORDS = (
-    "كفيف",
-    "مكفوف",
-    "مكفوفين",
-    "ضعاف البصر",
-    "ذوي الهمم",
-    "ذوى الهمم",
-    "ذوي الاحتياجات",
-    "اعاقة",
-    "إعاقة",
-    "قارئ شاشة",
-    "screen reader",
-    "blind",
-    "pwd",
-    "accessibility",
-)
-
-_REMOTE_KEYWORDS = (
-    "أونلاين",
-    "اونلاين",
-    "عن بعد",
-    "عن بُعد",
-    "من البيت",
-    "في البيت",
-    "من المنزل",
-    "remote",
-    "online",
-    "work from home",
-)
-
-_STUDENT_KEYWORDS = (
-    "طالب",
-    "طلاب",
-    "للطلاب",
-    "جامعة",
-    "أدرس",
-    "بدرس",
-    "دوام جزئي",
-    "student",
-    "part time",
-    "part-time",
-)
-
-_FREE_TRAINING_KEYWORDS = (
-    "تدريب مجاني",
-    "تدريبات مجانية",
-    "منحة",
-    "منح",
-    "depi",
-    "iti",
-    "nti",
-    "رواد مصر",
-    "مهارة تك",
-    "معسكر",
-    "internship",
-)
-
-_APPLY_VERBS = (
-    "قدّم",
-    "قدم",
-    "قدمل",
-    "قدملي",
-    "تقديم",
-    "سجلني",
-    "سجّلني",
-    "ابعت طلبي",
-    "أرسل طلبي",
-    "apply",
-)
-
-_COURSE_VERBS = (
-    "كورس",
-    "كورسات",
-    "دورة",
-    "دورات",
-    "خارطة طريق",
-    "رود ماب",
-    "roadmap",
-    "أتعلم",
-    "اتعلم",
-    "تأهيل",
-    "تاهيل",
-    "أبدأ منين",
-    "ابدا منين",
-)
-
-_EXAM_VERBS = (
-    "اختبار",
-    "امتحان",
-    "اختبرني",
-    "تقييم",
-    "شهادة qr",
-    "exam",
-    "quiz",
-)
-
-_CV_VERBS = (
-    "سيرة ذاتية",
-    "سي في",
-    "cv",
-    "ats",
-    "resume",
-)
-
-_STATUS_VERBS = (
-    "طلباتي",
-    "حالة طلبي",
-    "حالة التقديم",
-    "شهاداتي",
-    "تقدمي",
-    "قدمت على ايه",
-    "قدمت على إيه",
-    "ملفي",
-)
-
-_GREETING_ONLY = (
-    "اهلا",
-    "أهلا",
-    "أهلاً",
-    "السلام عليكم",
-    "مرحبا",
-    "مرحبًا",
-    "ازيك",
-    "إزيك",
-    "عامل ايه",
-    "عامل إيه",
-    "صباح الخير",
-    "مساء الخير",
-    "هاي",
-    "hello",
-    "hi",
-    "hey",
-    "نوفا",
-    "nova",
-)
+# ---------------------------------------------------------------------------
+# 2) أدوات التنسيق والـ System Instruction الإنساني الطبيعي لـ NOVA
+# ---------------------------------------------------------------------------
 
 
 def _clean_for_speech(text: str) -> str:
-    """تنظيف النص ليُقرأ بصوت عربي طبيعي نقي بدون رموز أو روابط."""
+    """تنظيف النص ليُقرأ بصوت طبيعي بدون رموز ماركداون أو روابط."""
     t = strip_emojis(text or "")
     t = re.sub(r"https?://\S+", "", t)
     t = re.sub(r"[*_`#~|•►▸▪■□●◆◇→←↔]+", " ", t)
@@ -255,21 +205,8 @@ def _clean_for_speech(text: str) -> str:
 
 def _first_name(user: Optional[UserProfile]) -> str:
     if not user or not (user.full_name or "").strip():
-        return "صديقي"
+        return ""
     return (user.full_name or "").strip().split()[0]
-
-
-def _extract_ordinal_index(text: str) -> int:
-    low = (text or "").lower()
-    for idx, pat in _ORDINAL_PATTERNS:
-        if re.search(pat, low):
-            return idx
-    return -1
-
-
-def _has_any(text: str, words: Tuple[str, ...]) -> bool:
-    low = (text or "").lower()
-    return any(w in low for w in words)
 
 
 def _compact_job_card(j: Dict[str, Any], rank: int) -> Dict[str, Any]:
@@ -294,448 +231,904 @@ def _compact_job_card(j: Dict[str, Any], rank: int) -> Dict[str, Any]:
     }
 
 
-def _extract_search_query_clean(message: str) -> str:
-    """استخراج المسمى الوظيفي النظيف من الجملة المنطوقة بالعامية."""
-    text = (message or "").strip()
-    # لو الجملة تحتوي على career معروف نلتقطه مباشرة
-    career = match_career(text)
-    if career:
-        # تحقق من وجود كلمة مميزة غير عامة داخل النص
-        low = text.lower()
-        for kw in career.get("keywords") or []:
-            if kw.lower() in low and len(kw) >= 2:
-                return kw
+def build_nova_system_instruction(
+    current_user: Optional[UserProfile] = None,
+    last_jobs: Optional[List[Dict[str, Any]]] = None,
+    *,
+    for_live_voice: bool = False,
+) -> str:
+    fname = _first_name(current_user)
+    user_skills: List[str] = []
+    if current_user:
+        try:
+            user_skills = json.loads(current_user.skills_json or "[]")[:10]
+        except Exception:
+            user_skills = []
 
-    noise_phrases = [
-        "عايز", "عايزة", "محتاج", "محتاجة", "بدور على", "أبحث عن", "ابحث عن",
-        "دورلي على", "دور لي على", "شوفلي", "هاتلي", "اعرضلي", "اعرض لي",
-        "وظيفة", "وظايف", "وظائف", "شغل", "شغلانة", "فرصة", "فرص",
-        "وذوي الهمم", "لذوي الهمم", "ذوي الهمم", "ذوى الهمم",
-        "والمكفوفين", "للمكفوفين", "المكفوفين", "مكفوفين", "أنا كفيف", "انا كفيف", "كفيف",
-        "أونلاين", "اونلاين", "عن بعد", "عن بُعد", "من البيت", "في البيت", "من المنزل",
-        "والطلاب", "للطلاب", "الطلاب", "أنا طالب", "انا طالب", "طالب",
-        "تدريب مجاني", "تدريبات مجانية", "كورس", "كورسات", "تأهيلي", "اختبار",
-        "في مصر", "في القاهرة", "لو سمحت", "من فضلك", "يا نوفا", "نوفا", "nova",
-        "ممكن", "تقدر", "تجيبلي", "تجبلي", "اعملي", "اعمل لي", "افتحلي",
-    ]
-    cleaned = text
-    for p in sorted(noise_phrases, key=len, reverse=True):
-        cleaned = re.sub(re.escape(p), " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[^\w\s+#.\-أ-ي]", " ", cleaned)
-    stop_toks = {"و", "في", "من", "على", "عن", "إلى", "الى", "مع", "ال", "وال", "لـ", "لي", "ليا", "ل"}
-    tokens = [tok for tok in cleaned.split() if tok.lower() not in stop_toks and len(tok) >= 2]
-    cleaned = " ".join(tokens).strip()
-    return cleaned if len(cleaned) >= 2 else ""
+    profile_lines = []
+    if current_user:
+        profile_lines.append(f"- اسم المستخدم: {current_user.full_name} (نادِه بـ «{fname}» بودّ)")
+        profile_lines.append(f"- الدور: {'مسؤول توظيف' if current_user.role == 'recruiter' else ('مدير النظام' if current_user.role == 'admin' else 'باحث عن عمل')}")
+        if current_user.city:
+            profile_lines.append(f"- المدينة: {current_user.city}")
+        if current_user.headline:
+            profile_lines.append(f"- المسمى الحالي: {current_user.headline}")
+        if user_skills:
+            profile_lines.append(f"- المهارات المسجلة: {', '.join(user_skills)}")
+        if current_user.is_pwd:
+            profile_lines.append("- ملاحظة مهمة: المستخدم من ذوي الهمم — اجعل ردودك واضحة جدًا ومباشرة وسهلة الاستماع.")
+    else:
+        profile_lines.append("- المستخدم زائر (غير مسجّل دخول بعد).")
 
-
-def _resolve_target_job(
-    db: Session,
-    message: str,
-    last_jobs: List[Dict[str, Any]],
-    target_idx: int = -1,
-) -> Optional[Dict[str, Any]]:
-    idx = target_idx if target_idx >= 0 else _extract_ordinal_index(message)
+    recent_jobs_ctx = ""
     if last_jobs:
-        if 0 <= idx < len(last_jobs):
-            return last_jobs[idx]
-        low = (message or "").lower()
-        for j in last_jobs:
-            title_l = str(j.get("title") or "").lower()
-            comp_l = str(j.get("company_name") or "").lower()
-            jid_l = str(j.get("id") or "").lower()
-            if (jid_l and jid_l in low) or (comp_l and len(comp_l) >= 3 and comp_l.split()[0] in low):
-                return j
-            for tok in re.findall(r"[a-zA-Z0-9\u0621-\u064A]{3,}", title_l):
-                if tok in low and tok not in ("وظيفة", "شركة", "تدريب", "مطور"):
-                    return j
-        if len(last_jobs) == 1:
-            return last_jobs[0]
-        # لو طلب التقديم مباشرة بدون تحديد رقم بعد عرض قائمة -> يختار الأولى
-        if idx == -1 and _has_any(message, _APPLY_VERBS):
-            return last_jobs[0]
+        rows = [
+            f"  #{i + 1}: {j.get('title')} في {j.get('company_name')} (id={j.get('id')}, راتب={j.get('salary_range') or 'حسب الخبرة'})"
+            for i, j in enumerate(last_jobs[:4])
+        ]
+        recent_jobs_ctx = "\nالوظائف التي عُرضت للمستخدم مؤخرًا (لو قال «الأولى» أو «التانية» أو «قدّم لي»):\n" + "\n".join(rows)
 
-    # لو لم يكن هناك last_jobs، نبحث في القاعدة عن اسم وظيفة مذكور
-    q = _extract_search_query_clean(message)
-    if q:
-        res = jobs_service.search_jobs(db, q=q)
-        if res.get("jobs"):
-            return _compact_job_card(res["jobs"][0], 1)
+    voice_style = (
+        "أنت الآن في مكالمة صوتية حية (Real-Time Voice Call) مع المستخدم. "
+        "ردودك يجب أن تكون قصيرة، سريعة، وطبيعية جدًا كأنك صديق خبير توظيف مصري تتكلم معه على التليفون (جملتين إلى 4 جمل فقط إلا لو طلب شرحًا مفصلاً). "
+        "لا تقرأ أبدًا روابط URL أو رموز غريبة أو نجوم ماركداون."
+        if for_live_voice
+        else "ردودك واضحة ومركّزة وطبيعية جدًا، وتصلح للقراءة والاستماع الصوتي معًا بدون أي إيموجي أو نجوم ماركداون مبالغ فيها."
+    )
+
+    return (
+        "أنت «نوفا» (NOVA)، المساعد الصوتي الذكي ومسؤول التوظيف المتقدم لمنصة RULE BRIDGE من تطوير فريق Easy Way Development Team.\n\n"
+        "شخصيتك وأسلوب كلامك (مهم جدًا):\n"
+        "- تتحدث بطلاقة وذكاء حقيقي بمستوى ChatGPT وGemini الحديث — باللهجة المصرية الراقية الودودة (أو الإنجليزية لو المستخدم كلمك بالإنجليزي).\n"
+        "- كلامك طبيعي وإنساني وذكي وسريع البديهة، زي خبير توظيف وتوجيه مهني حقيقي قاعد قدامك.\n"
+        "- ممنوع تمامًا الصياغات الروبوتية المعلّبة زي «بصفتي نموذج ذكاء اصطناعي» أو «هل يمكنك توضيح...» أو القوائم الجافة المملة.\n"
+        "- تقدر تتناقش بحرية وذكاء في أي موضوع يسألك فيه المستخدم: تحضير للإنترفيو، نصائح CV، تفاوض على المرتب، مقارنة لغات برمجة، حيرة في اختيار المجال، تحفيز، أو أسئلة عامة!\n"
+        f"- {voice_style}\n\n"
+        "قواعد الأدوات والصدق المطلق:\n"
+        "1. لما المستخدم يسأل عن وظائف حقيقية متاحة الآن أو شغل أونلاين أو وظائف طلاب أو ذوي همم أو تدريبات مجانية: استدعِ فورًا أداة `search_real_jobs` — ولا تخترع أبدًا أسماء شركات أو إعلانات غير موجودة في نتيجة الأداة!\n"
+        "2. لما يقول «قدّم لي على الأولى» أو يطلب التقديم على وظيفة محددة: استدعِ فورًا أداة `apply_to_job`.\n"
+        "3. لما يسأل عن أوراق رسمية مصرية (كعب عمل، نموذج 111، فيش وتشبيه، مسوغات تعيين، برنت تأمينات، بطاقة، باسبور...): استدعِ أداة `get_official_docs`.\n"
+        "4. لما يسأل عن حالة طلباته أو شهاداته: استدعِ أداة `get_my_status`.\n"
+        "5. لما يطلب فتح كورس تأهيلي أو اختبار AI أو بناء CV: استدعِ أداة `open_platform_feature` مع الرد الطبيعي.\n"
+        "6. ممنوع تمامًا استخدام الإيموجي.\n\n"
+        "بيانات المستخدم الحالي:\n"
+        + "\n".join(profile_lines)
+        + recent_jobs_ctx
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3) منفّذ الأدوات الحقيقية المشترك (يُستدعى من Gemini Chat ومن Gemini Live WebRTC)
+# ---------------------------------------------------------------------------
+
+
+def execute_nova_tool(
+    db: Session,
+    *,
+    tool_name: str,
+    arguments: Optional[Dict[str, Any]] = None,
+    last_jobs: Optional[List[Dict[str, Any]]] = None,
+    current_user: Optional[UserProfile] = None,
+) -> Dict[str, Any]:
+    """
+    ينفّذ أداة حقيقية على قاعدة بيانات RULE BRIDGE ويرجع:
+      - tool_result: ملخص JSON منظّم يُعاد لـ Gemini ليتحدث عنه بطلاقة طبيعية
+      - ui_payload: بيانات واجهة فورية (jobs / official_doc / action / applied_application / mood / suggestions)
+    """
+    args = dict(arguments or {})
+    prev_jobs = list(last_jobs or [])
+    name = (tool_name or "").strip()
+
+    # ---- أداة 1: البحث الحقيقي الموثّق عن الوظائف ----
+    if name == "search_real_jobs":
+        raw_q = str(args.get("query") or "").strip()
+        pwd_only = bool(args.get("pwd_only"))
+        remote_only = bool(args.get("remote_only"))
+        student_only = bool(args.get("student_only"))
+        free_only = bool(args.get("free_training_only"))
+
+        # لو الاستعلام مجرد اسم الفلتر نفسه (مثل "ذوي الهمم" أو "أونلاين") نفرّغه ليُرجع كل وظائف الفلتر بدقة
+        generic_filter_words = {
+            "ذوي الهمم", "ذوى الهمم", "مكفوفين", "للمكفوفين", "المكفوفين", "اعاقة", "إعاقة",
+            "أونلاين", "اونلاين", "عن بعد", "remote", "online",
+            "طلاب", "للطلاب", "طالب", "تدريب مجاني", "تدريبات مجانية", "وظائف", "شغل",
+        }
+        clean_q = "" if raw_q.lower() in generic_filter_words else raw_q
+
+        cards: List[Dict[str, Any]] = []
+        alternatives: List[Dict[str, Any]] = []
+
+        if pwd_only or remote_only or student_only or free_only or not clean_q:
+            res = jobs_service.search_jobs(
+                db,
+                q=clean_q,
+                student_only=student_only,
+                remote_only=remote_only,
+                pwd_only=pwd_only,
+                free_training_only=free_only,
+                profile_id=current_user.id if current_user else None,
+                user_email=current_user.email if current_user else None,
+            )
+            raw_jobs = (res.get("jobs") or [])[:3]
+            cards = [_compact_job_card(j, i + 1) for i, j in enumerate(raw_jobs)]
+
+        if not cards and clean_q:
+            live = live_jobs_service.smart_live_job_search(
+                db,
+                query=clean_q,
+                remote_only=remote_only,
+                include_external=True,
+                current_user=current_user,
+            )
+            found_jobs = (live.get("jobs") or [])[:3]
+            cards = [_compact_job_card(j, i + 1) for i, j in enumerate(found_jobs)]
+            alternatives = (live.get("alternatives") or [])[:3]
+
+        if cards:
+            return {
+                "tool_result": {
+                    "found": True,
+                    "count": len(cards),
+                    "jobs": [
+                        {
+                            "rank": c["rank"],
+                            "id": c["id"],
+                            "title": c["title"],
+                            "company": c["company_name"],
+                            "work_mode": c["work_mode_label"],
+                            "city": c["city"],
+                            "salary": c["salary_range"],
+                            "pwd_friendly": c["is_pwd_friendly"],
+                            "already_applied": c["already_applied"],
+                        }
+                        for c in cards
+                    ],
+                },
+                "ui_payload": {
+                    "intent": "search_jobs",
+                    "mood": "happy",
+                    "jobs": cards,
+                    "action": {"type": "jobs_found", "query": clean_q},
+                    "suggestions": [
+                        "قدّم لي على الوظيفة الأولى",
+                        "اعملي كورس تأهيلي للأولى",
+                        "اعملي اختبار AI للأولى",
+                    ],
+                },
+            }
+
+        alt_names = [a.get("title_ar") or a.get("query") for a in alternatives if a]
+        return {
+            "tool_result": {
+                "found": False,
+                "query": clean_q,
+                "message": "لا توجد إعلانات نشطة مطابقة لهذا المسمى حاليًا (ممنوع اختلاق وظائف).",
+                "suggested_alternatives": alt_names or ["Frontend Developer", "Data Analyst", "خدمة عملاء"],
+            },
+            "ui_payload": {
+                "intent": "search_jobs",
+                "mood": "idle",
+                "jobs": [],
+                "alternatives": alternatives,
+                "action": {"type": "no_exact_jobs", "query": clean_q},
+                "suggestions": [f"ابحث عن {a}" for a in (alt_names[:2] or ["Frontend Developer", "Data Analyst"])]
+                + ([f"اعملي كورس لـ {clean_q[:22]}"] if clean_q else ["وظائف أونلاين"]),
+            },
+        }
+
+    # ---- أداة 2: التقديم الحقيقي على الوظيفة ----
+    if name == "apply_to_job":
+        if current_user is None:
+            return {
+                "tool_result": {"ok": False, "error": "auth_required", "message": "المستخدم يحتاج لتسجيل الدخول أولاً لإرسال التقديم ببياناته."},
+                "ui_payload": {
+                    "intent": "apply_job",
+                    "mood": "idle",
+                    "jobs": [],
+                    "action": {"type": "open_auth", "label": "تسجيل الدخول للتقديم الفوري"},
+                    "suggestions": ["اعرض وظائف متاحة", "وظائف ذوي الهمم"],
+                },
+            }
+
+        target_job: Optional[Dict[str, Any]] = None
+        job_id = str(args.get("job_id") or "").strip()
+        job_rank = args.get("job_rank")
+        job_hint = str(args.get("job_hint") or "").strip().lower()
+
+        if job_id and prev_jobs:
+            target_job = next((j for j in prev_jobs if str(j.get("id")).lower() == job_id.lower()), None)
+        if not target_job and isinstance(job_rank, (int, float)) and 1 <= int(job_rank) <= len(prev_jobs):
+            target_job = prev_jobs[int(job_rank) - 1]
+        if not target_job and job_hint and prev_jobs:
+            for j in prev_jobs:
+                hay = f"{j.get('title', '')} {j.get('company_name', '')} {j.get('id', '')}".lower()
+                if job_hint in hay:
+                    target_job = j
+                    break
+        if not target_job and prev_jobs:
+            target_job = prev_jobs[0]
+        if not target_job and (job_id or job_hint):
+            res = jobs_service.search_jobs(db, q=job_hint or job_id)
+            if res.get("jobs"):
+                target_job = _compact_job_card(res["jobs"][0], 1)
+
+        if not target_job:
+            return {
+                "tool_result": {"ok": False, "error": "no_job_selected", "message": "لم يتم تحديد وظيفة بعد. اطلب من المستخدم اسم الوظيفة أولاً."},
+                "ui_payload": {
+                    "intent": "apply_job",
+                    "mood": "idle",
+                    "jobs": [],
+                    "action": None,
+                    "suggestions": ["وظائف ذوي الهمم", "شغل أونلاين", "وظائف Frontend"],
+                },
+            }
+
+        jid = str(target_job.get("id") or "")
+        if target_job.get("is_external") or jid.startswith("EXT-"):
+            url = str(target_job.get("apply_url") or "")
+            return {
+                "tool_result": {
+                    "ok": True,
+                    "external": True,
+                    "job_title": target_job.get("title"),
+                    "company": target_job.get("company_name"),
+                    "message": "إعلان خارجي موثّق — تم تجهيز زر التقديم المباشر للمستخدم على الشاشة.",
+                },
+                "ui_payload": {
+                    "intent": "apply_job",
+                    "mood": "happy",
+                    "jobs": [target_job],
+                    "action": {
+                        "type": "open_external",
+                        "url": url,
+                        "job_title": target_job.get("title", ""),
+                        "label": f"فتح رابط التقديم المباشر — {target_job.get('company_name', '')}",
+                    },
+                    "suggestions": ["بناء Basic ATS CV", "اعملي كورس تأهيلي"],
+                },
+            }
+
+        try:
+            app_rec = jobs_service.apply_to_job(
+                db,
+                job_id=jid,
+                payload=JobApplyIn(
+                    profile_id=current_user.id,
+                    note="تقديم صوتي مباشر عبر مسؤول التوظيف الذكي NOVA (Gemini Live — Easy Way).",
+                ),
+                current_user=current_user,
+            )
+            return {
+                "tool_result": {
+                    "ok": True,
+                    "application_id": app_rec["id"],
+                    "job_title": app_rec["job_title"],
+                    "company": app_rec["company_name"],
+                    "attached_qr_certs": len(app_rec.get("cert_codes") or []),
+                },
+                "ui_payload": {
+                    "intent": "apply_job",
+                    "mood": "happy",
+                    "jobs": [{**target_job, "already_applied": True}],
+                    "applied_application": app_rec,
+                    "action": {
+                        "type": "application_created",
+                        "application_id": app_rec["id"],
+                        "job_id": jid,
+                        "job_title": app_rec["job_title"],
+                        "career_id": target_job.get("career_id", "frontend"),
+                        "label": "فتح لوحة متابعة الطلبات",
+                    },
+                    "suggestions": [
+                        f"اعملي اختبار AI لـ {app_rec['job_title'][:28]}",
+                        "إيه مسوغات التعيين المطلوبة؟",
+                        "حالة طلباتي",
+                    ],
+                },
+            }
+        except HTTPException as exc:
+            if exc.status_code == 409:
+                return {
+                    "tool_result": {
+                        "ok": False,
+                        "already_applied": True,
+                        "job_title": target_job.get("title"),
+                        "company": target_job.get("company_name"),
+                        "message": "المستخدم مقدّم بالفعل على هذه الوظيفة من قبل.",
+                    },
+                    "ui_payload": {
+                        "intent": "apply_job",
+                        "mood": "idle",
+                        "jobs": [{**target_job, "already_applied": True}],
+                        "action": {"type": "open_dashboard", "label": "متابعة طلباتي في لوحة التحكم"},
+                        "suggestions": ["حالة طلباتي", "شغل أونلاين"],
+                    },
+                }
+            return {
+                "tool_result": {"ok": False, "error": str(exc.detail)},
+                "ui_payload": {"intent": "apply_job", "mood": "idle", "jobs": [], "action": None},
+            }
+
+    # ---- أداة 3: دليل الأوراق الرسمية المصرية ----
+    if name == "get_official_docs":
+        q = str(args.get("query") or "مسوغات التعيين").strip()
+        res = guide_service.smart_search(db, q=q, use_ai=False, current_user=current_user)
+        guide = res.get("smart_guide")
+        if guide:
+            title = guide.get("title") or "الدليل الرسمي"
+            raw_docs = (guide.get("required_documents") or [])[:6]
+            docs = [
+                str(
+                    d.get("label") or d.get("name") or d.get("title") or d.get("text") or ""
+                    if isinstance(d, dict)
+                    else d
+                ).strip()
+                for d in raw_docs
+            ]
+            docs = [d for d in docs if d]
+            hotline = str(guide.get("hotline") or "")
+            source_name = str(guide.get("source_name") or "الجهة الرسمية")
+            return {
+                "tool_result": {
+                    "found": True,
+                    "title": title,
+                    "authority": source_name,
+                    "hotline": hotline,
+                    "required_documents": docs,
+                    "fees_or_time": str(guide.get("fees_and_timing") or ""),
+                },
+                "ui_payload": {
+                    "intent": "official_docs",
+                    "mood": "happy",
+                    "jobs": [],
+                    "official_doc": {
+                        "title": title,
+                        "source_name": source_name,
+                        "source_url": str(guide.get("source_url") or ""),
+                        "hotline": hotline,
+                        "required_documents": docs,
+                    },
+                    "action": {"type": "open_docs", "query": q, "label": f"فتح دليل {title}"},
+                    "suggestions": ["مسوغات التعيين الكاملة", "نموذج 111 كشف طبي", "اعرض وظائف متاحة"],
+                },
+            }
+        return {
+            "tool_result": {"found": False, "query": q, "message": "لم يظهر دليل مطابق بالضبط — أرشد المستخدم للأوراق الرسمية المعتادة في مصر."},
+            "ui_payload": {
+                "intent": "official_docs",
+                "mood": "idle",
+                "action": {"type": "open_docs", "query": q, "label": "فتح دليل الأوراق الرسمية"},
+            },
+        }
+
+    # ---- أداة 4: حالة طلبات وشهادات المستخدم ----
+    if name == "get_my_status":
+        if not current_user:
+            return {
+                "tool_result": {"signed_in": False},
+                "ui_payload": {
+                    "intent": "my_status",
+                    "mood": "idle",
+                    "action": {"type": "open_auth", "label": "تسجيل الدخول"},
+                },
+            }
+        apps = db.scalars(
+            select(JobApplication)
+            .where(JobApplication.profile_id == current_user.id)
+            .order_by(JobApplication.created_at.desc())
+            .limit(5)
+        ).all()
+        certs_cnt = int(
+            db.scalar(
+                select(func.count(ExamAttempt.cert_code)).where(
+                    ExamAttempt.profile_id == current_user.id,
+                    ExamAttempt.passed.is_(True),
+                )
+            )
+            or 0
+        )
+        return {
+            "tool_result": {
+                "signed_in": True,
+                "passed_qr_certs_count": certs_cnt,
+                "applications_count": len(apps),
+                "recent_applications": [
+                    {
+                        "id": a.id,
+                        "job_title": a.job_title,
+                        "company": a.company_name,
+                        "status": jobs_service.APP_STATUS_LABELS.get(a.status, a.status),
+                        "interview_date": a.interview_date or "",
+                    }
+                    for a in apps
+                ],
+            },
+            "ui_payload": {
+                "intent": "my_status",
+                "mood": "happy" if (apps or certs_cnt) else "idle",
+                "action": {"type": "open_dashboard", "label": "فتح لوحة متابعة حسابي"},
+                "suggestions": ["اعرض وظائف مناسبة لمهاراتي", "بناء Basic ATS CV"],
+            },
+        }
+
+    # ---- أداة 5: فتح أدوات المنصة (كورس / اختبار / CV / دليل / لوحة) ----
+    if name == "open_platform_feature":
+        feat = str(args.get("feature") or "dashboard").strip().lower()
+        role_t = str(args.get("job_title") or "Frontend Developer").strip()
+        q = str(args.get("query") or "").strip()
+        c_obj = match_career(role_t)
+        cid = c_obj["id"] if c_obj else "frontend"
+
+        action_map = {
+            "course": {"type": "open_course", "job_title": role_t, "career_id": cid, "label": f"فتح الكورس التأهيلي لـ {role_t[:30]}"},
+            "exam": {"type": "open_exam", "job_title": role_t, "career_id": cid, "label": f"بدء اختبار AI لـ {role_t[:30]}"},
+            "cv": {"type": "open_cv", "label": "فتح منشئ Basic ATS CV"},
+            "docs": {"type": "open_docs", "query": q, "label": "فتح دليل الأوراق الرسمية"},
+            "dashboard": {"type": "open_dashboard", "label": "فتح لوحة التحكم"},
+        }
+        chosen = action_map.get(feat, action_map["dashboard"])
+        return {
+            "tool_result": {"ok": True, "feature": feat, "job_title": role_t, "ready_on_screen": True},
+            "ui_payload": {
+                "intent": f"open_{feat}",
+                "mood": "happy",
+                "action": chosen,
+                "suggestions": ["اعرض وظائف متاحة الآن", "بناء Basic ATS CV", "ورق مسوغات التعيين"],
+            },
+        }
+
+    return {"tool_result": {"error": f"Unknown tool: {name}"}, "ui_payload": {}}
+
+
+# ---------------------------------------------------------------------------
+# 4) إنشاء جلسة Gemini Live 1 الحقيقية عبر WebRTC + Ephemeral Auth Token
+# ---------------------------------------------------------------------------
+
+
+def create_nova_live_session(
+    db: Session,
+    *,
+    current_user: Optional[UserProfile] = None,
+    voice_gender: str = "male",
+    last_jobs: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    api_key, _ = get_gemini_runtime_credentials()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="مفتاح Gemini API غير مضبوط حاليًا — يمكنك المتابعة عبر المحادثة النصية.",
+        )
+
+    v_meta = NOVA_VOICES.get("female" if voice_gender == "female" else "male", NOVA_VOICES["male"])
+    fname = _first_name(current_user)
+    sys_inst = build_nova_system_instruction(current_user, last_jobs=last_jobs, for_live_voice=True)
+
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+    create_payload: Dict[str, Any] = {
+        "model": GEMINI_LIVE_MODEL,
+        "store": False,
+        "system_instruction": sys_inst,
+        "tools": NOVA_TOOLS,
+        "generation_config": {
+            "thinking_level": "minimal",
+            "speech_config": [
+                {
+                    "voice": v_meta["id"],
+                    "language": v_meta["language"],
+                }
+            ],
+        },
+    }
+
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=create_payload)
+            if r1.status_code != 200:
+                # محاولة ثانية بالصوت الافتراضي المضمون Fola إن لم يُقبل الصوت المخصص
+                fallback_payload = dict(create_payload)
+                fallback_payload["generation_config"] = {
+                    "thinking_level": "minimal",
+                    "speech_config": [{"voice": "Fola", "language": "ar-EG"}],
+                }
+                r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
+                if r1.status_code != 200:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"تعذر بدء جلسة Gemini Live حاليًا (HTTP {r1.status_code}).",
+                    )
+
+            interaction_id = str(r1.json().get("id") or "").strip()
+            if not interaction_id:
+                raise HTTPException(status_code=502, detail="لم يُرجع Gemini معرّف جلسة صالحًا.")
+
+            r2 = client.post(
+                f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}/auth_tokens",
+                headers=headers,
+                json={},
+            )
+            if r2.status_code != 200:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"تعذر إصدار توكن الاتصال الصوتي الآمن (HTTP {r2.status_code}).",
+                )
+            tok_data = r2.json()
+            auth_token = str(tok_data.get("auth_token") or "").strip()
+            if not auth_token:
+                raise HTTPException(status_code=502, detail="لم يُرجع Gemini توكن الجلسة الصوتية.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"تعذر الاتصال بخادم Gemini Live: {type(exc).__name__}")
+
+    greeting_trigger = (
+        f"رحّب بالمستخدم «{fname}» الآن بصوتك المصري الودود في جملتين قصيرتين فقط: "
+        f"قوله أهلاً يا {fname}، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي أقدر أساعدك في إيه النهارده؟"
+        if fname
+        else "رحّب بالمستخدم الآن بصوتك المصري الودود في جملتين قصيرتين فقط: قوله أهلاً بيك، أنا نوفا مسؤول التوظيف الذكي من فريق Easy Way، واسأله بشكل طبيعي أقدر أساعدك في إيه النهارده؟"
+    )
+
+    return {
+        "available": True,
+        "model": GEMINI_LIVE_MODEL,
+        "interaction_id": interaction_id,
+        "auth_token": auth_token,
+        "expires_at": tok_data.get("expires_at", ""),
+        "webrtc_url": f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}:webrtc",
+        "voice_id": v_meta["id"],
+        "voice_label": v_meta["label"],
+        "voice_gender": "female" if voice_gender == "female" else "male",
+        "greeting_trigger": greeting_trigger,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 5) توليد صوت مصري بشري عالي النقاء عبر Gemini 3.8 Flash-Lite TTS
+# ---------------------------------------------------------------------------
+
+
+def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, str]:
+    clean = _clean_for_speech(text)[:750]
+    if not clean:
+        raise HTTPException(status_code=400, detail="النص فارغ")
+
+    v_meta = NOVA_VOICES.get("female" if voice_gender == "female" else "male", NOVA_VOICES["male"])
+    cache_key = hashlib.sha256(f"{v_meta['id']}|{clean}".encode("utf-8")).hexdigest()
+    cached = _TTS_CACHE.get(cache_key)
+    if cached is not None:
+        _TTS_CACHE.move_to_end(cache_key)
+        return cached
+
+    api_key, _ = get_gemini_runtime_credentials()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="مفتاح Gemini API غير متاح لتوليد الصوت.")
+
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+    style_hint = "warm, natural, friendly Egyptian Arabic recruiter speaking clearly and conversationally"
+
+    last_status = 502
+    for tts_model in GEMINI_TTS_MODELS:
+        payload = {
+            "model": tts_model,
+            "store": False,
+            "input": [
+                {
+                    "type": "user_input",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": clean,
+                            "annotations": [{"type": "speech_metadata", "style": style_hint}],
+                        }
+                    ],
+                }
+            ],
+            "response_format": {"type": "audio"},
+            "generation_config": {
+                "speech_config": [{"voice": v_meta["id"]}],
+            },
+        }
+        try:
+            with httpx.Client(timeout=18.0) as client:
+                resp = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=payload)
+                last_status = resp.status_code
+                if resp.status_code != 200:
+                    continue
+                data = resp.json()
+                for step in reversed(data.get("steps") or []):
+                    if not isinstance(step, dict):
+                        continue
+                    for part in reversed(step.get("content") or []):
+                        if isinstance(part, dict) and part.get("type") == "audio" and part.get("data"):
+                            raw_audio = base64.b64decode(part["data"])
+                            mime = str(part.get("mime_type") or "audio/wav")
+                            if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
+                                _TTS_CACHE.popitem(last=False)
+                            _TTS_CACHE[cache_key] = (raw_audio, mime)
+                            return raw_audio, mime
+        except Exception:
+            continue
+
+    raise HTTPException(status_code=502, detail=f"تعذر توليد الصوت البشري من Gemini حاليًا (HTTP {last_status}).")
+
+
+# ---------------------------------------------------------------------------
+# 6) المحادثة المباشرة مع Gemini (Direct Multi-Turn Agent + Native Function Calling)
+# ---------------------------------------------------------------------------
+
+
+def _call_direct_gemini_agent(
+    db: Session,
+    *,
+    message: str,
+    history: List[Dict[str, str]],
+    last_jobs: List[Dict[str, Any]],
+    current_user: Optional[UserProfile],
+) -> Optional[Dict[str, Any]]:
+    api_key, cascade = get_gemini_runtime_credentials()
+    if not api_key or not cascade:
+        return None
+
+    # للمحادثة السريعة نضع الموديلات الأكثر استقرارًا وسرعة أولاً حتى لا يعلّق المساعد أبدًا
+    preferred = []
+    for m in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-helium", "gemini-4-hydrogen"):
+        if m in cascade and m not in preferred:
+            preferred.append(m)
+    for m in cascade:
+        if m not in preferred:
+            preferred.append(m)
+
+    sys_inst = build_nova_system_instruction(current_user, last_jobs=last_jobs, for_live_voice=False)
+
+    # بناء سجل محادثة طبيعي متعدد الأدوار
+    hist_lines = []
+    for h in (history or [])[-8:]:
+        role_lbl = "المستخدم" if h.get("role") == "user" else "نوفا"
+        txt = str(h.get("content") or "").strip()
+        if txt:
+            hist_lines.append(f"{role_lbl}: {txt[:500]}")
+    if hist_lines:
+        user_input = "سجل المحادثة السابقة:\n" + "\n".join(hist_lines) + f"\n\nرسالة المستخدم الآن:\n{message}"
+    else:
+        user_input = message
+
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+
+    for model_name in preferred[:3]:
+        req_timeout = 18.0 if "flash-lite" in model_name else 7.0
+        gen_cfg = {"thinking_level": "minimal"} if model_name == "gemini-3.5-flash-lite" else None
+        try:
+            with httpx.Client(timeout=req_timeout) as client:
+                body1: Dict[str, Any] = {
+                    "model": model_name,
+                    "system_instruction": sys_inst,
+                    "input": user_input,
+                    "tools": NOVA_TOOLS,
+                    "store": True,
+                }
+                if gen_cfg:
+                    body1["generation_config"] = gen_cfg
+                r1 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body1)
+                if r1.status_code in {429, 500, 502, 503, 504}:
+                    mark_gemini_model_cooldown(model_name, 120.0)
+                    continue
+                if r1.status_code in {401, 403}:
+                    return None
+                if r1.status_code != 200:
+                    continue
+
+                d1 = r1.json()
+                steps1 = d1.get("steps") or []
+                fcs = [s for s in steps1 if isinstance(s, dict) and s.get("type") == "function_call"]
+
+                # حالة أ: Gemini ردّ مباشرة بطلاقة بدون الحاجة لأداة (دردشة ذكية / استشارة / تحضير مقابلة / سؤال عام)
+                if not fcs:
+                    reply_raw, _ = _extract_gemini_steps(d1)
+                    reply_clean = strip_emojis(reply_raw).strip()
+                    if not reply_clean:
+                        continue
+                    return {
+                        "engine": "gemini_direct",
+                        "model": model_name,
+                        "intent": "conversation",
+                        "mood": "happy" if any(w in reply_clean for w in ("أهلاً", "أهلا", "ممتاز", "رائع", "مبروك")) else "idle",
+                        "reply_text": reply_clean,
+                        "speech_text": _clean_for_speech(reply_clean),
+                        "jobs": [],
+                        "action": None,
+                        "suggestions": ["اعرض وظائف متاحة الآن", "وظائف ذوي الهمم", "حضرني للإنترفيو", "ورق كعب العمل"],
+                    }
+
+                # حالة ب: Gemini استدعى أداة حقيقية أو أكثر -> ننفذها على DB ونعيد النتائج لـ Gemini ليصيغ ردًا بشريًا!
+                merged_ui: Dict[str, Any] = {
+                    "intent": "conversation",
+                    "mood": "happy",
+                    "jobs": [],
+                    "action": None,
+                    "suggestions": [],
+                }
+                fn_results_input: List[Dict[str, Any]] = []
+                cur_jobs = list(last_jobs)
+
+                for fc in fcs[:3]:
+                    fc_id = str(fc.get("id") or "")
+                    fc_name = str(fc.get("name") or "")
+                    fc_args = fc.get("arguments") if isinstance(fc.get("arguments"), dict) else {}
+                    exec_out = execute_nova_tool(
+                        db,
+                        tool_name=fc_name,
+                        arguments=fc_args,
+                        last_jobs=cur_jobs,
+                        current_user=current_user,
+                    )
+                    ui_p = exec_out.get("ui_payload") or {}
+                    if ui_p.get("jobs"):
+                        cur_jobs = ui_p["jobs"]
+                        merged_ui["jobs"] = ui_p["jobs"]
+                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives"):
+                        if ui_p.get(k) is not None:
+                            merged_ui[k] = ui_p[k]
+                    if ui_p.get("suggestions"):
+                        merged_ui["suggestions"] = ui_p["suggestions"]
+
+                    fn_results_input.append(
+                        {
+                            "type": "function_result",
+                            "call_id": fc_id,
+                            "name": fc_name,
+                            "result": json.dumps(exec_out.get("tool_result") or {}, ensure_ascii=False),
+                        }
+                    )
+
+                body2: Dict[str, Any] = {
+                    "model": model_name,
+                    "previous_interaction_id": d1.get("id"),
+                    "system_instruction": sys_inst,
+                    "tools": NOVA_TOOLS,
+                    "input": fn_results_input,
+                    "store": False,
+                }
+                if gen_cfg:
+                    body2["generation_config"] = gen_cfg
+                r2 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body2)
+                reply_clean = ""
+                if r2.status_code == 200:
+                    reply_raw, _ = _extract_gemini_steps(r2.json())
+                    reply_clean = strip_emojis(reply_raw).strip()
+
+                if not reply_clean:
+                    # صياغة احتياطية نظيفة لو رد Turn 2 كان فارغًا
+                    if merged_ui.get("applied_application"):
+                        ap = merged_ui["applied_application"]
+                        reply_clean = f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
+                    elif merged_ui.get("jobs"):
+                        reply_clean = f"لقيتلك {len(merged_ui['jobs'])} فرص حقيقية مفتوحة دلوقتي وظهرتلك تحت بالتفاصيل — قولّي تحب نقدم على أنهي واحدة!"
+                    else:
+                        reply_clean = "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
+
+                return {
+                    "engine": "gemini_direct",
+                    "model": model_name,
+                    "intent": merged_ui.get("intent", "conversation"),
+                    "mood": merged_ui.get("mood", "happy"),
+                    "reply_text": reply_clean,
+                    "speech_text": _clean_for_speech(reply_clean),
+                    "jobs": merged_ui.get("jobs", []),
+                    "official_doc": merged_ui.get("official_doc"),
+                    "applied_application": merged_ui.get("applied_application"),
+                    "alternatives": merged_ui.get("alternatives"),
+                    "action": merged_ui.get("action"),
+                    "suggestions": merged_ui.get("suggestions") or ["اعرض وظائف أخرى", "بناء Basic ATS CV"],
+                }
+        except httpx.TimeoutException:
+            mark_gemini_model_cooldown(model_name, 60.0)
+            continue
+        except Exception:
+            continue
+
     return None
 
 
-def _execute_voice_apply(
+# ---------------------------------------------------------------------------
+# 7) خط الدفاع الاحتياطي فقط في حالة عدم وجود مفتاح API (الاختبارات / الأوفلاين)
+# ---------------------------------------------------------------------------
+
+
+def _offline_fallback_nova(
     db: Session,
-    target_job: Optional[Dict[str, Any]],
+    *,
+    message: str,
+    last_jobs: List[Dict[str, Any]],
     current_user: Optional[UserProfile],
 ) -> Dict[str, Any]:
-    fname = _first_name(current_user)
-    if current_user is None:
-        reply = (
-            f"يا {fname}، للتقديم المباشر على الوظيفة ببياناتك وشهاداتك، يرجى تسجيل الدخول أولاً وسأنفذ التقديم لك فورًا."
-        )
+    msg = (message or "").strip()
+    low = msg.lower()
+    fname = _first_name(current_user) or "صديقي"
+
+    if any(w in low for w in ("قدّم", "قدم", "قدملي", "تقديم", "apply")):
+        rank = 2 if any(w in low for w in ("الثانية", "التانية", "2")) else (3 if any(w in low for w in ("الثالثة", "التالتة", "3")) else 1)
+        out = execute_nova_tool(db, tool_name="apply_to_job", arguments={"job_rank": rank}, last_jobs=last_jobs, current_user=current_user)
+        ui_p = out["ui_payload"]
+        tr = out["tool_result"]
+        if tr.get("ok") and not tr.get("external"):
+            reply = f"مبروك يا {fname}! قدّمت لك فعليًا على «{tr['job_title']}» في {tr['company']} برقم طلب {tr['application_id']}."
+        elif tr.get("already_applied"):
+            reply = f"يا {fname}، أنت بالفعل مقدّم على «{tr.get('job_title')}» من قبل، تقدر تتابع حالتها من لوحة التحكم."
+        else:
+            reply = tr.get("message") or f"قولّي الأول اسم الوظيفة يا {fname} عشان أعرضهالك وأقدّم لك عليها فورًا."
         return {
-            "intent": "apply_job",
-            "mood": "idle",
+            "engine": "builtin_fallback",
+            "model": "rule-bridge-local",
             "reply_text": reply,
             "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": {"type": "open_auth", "label": "تسجيل الدخول للتقديم الفوري"},
-            "suggestions": ["سجّل دخولي الآن", "اعرض وظائف ذوي الهمم", "وظائف أونلاين"],
+            **ui_p,
         }
 
-    if not target_job:
-        reply = (
-            f"يا {fname}، قولّي الأول اسم الوظيفة اللي بتدور عليها عشان أعرضلك الفرص الحقيقية، وبعدها قولّي «قدّم لي على الأولى» وهنفّذها فورًا!"
-        )
+    if any(w in low for w in ("كعب عمل", "كعب العمل", "نموذج 111", "مسوغات", "فيش", "تأمينات", "برنت", "بطاقة", "أوراق")):
+        out = execute_nova_tool(db, tool_name="get_official_docs", arguments={"query": msg}, last_jobs=last_jobs, current_user=current_user)
+        ui_p = out["ui_payload"]
+        tr = out["tool_result"]
+        if tr.get("found"):
+            reply = f"بخصوص {tr['title']} ({tr['authority']}): أهم الأوراق هي {', '.join(tr['required_documents'][:4])}."
+            if tr.get("hotline"):
+                reply += f" والخط الساخن الرسمي هو {tr['hotline']}."
+        else:
+            reply = f"أقدر أساعدك في أي ورقة رسمية مصرية يا {fname} زي كعب العمل أو نموذج 111 أو مسوغات التعيين."
         return {
-            "intent": "apply_job",
-            "mood": "idle",
+            "engine": "builtin_fallback",
+            "model": "rule-bridge-local",
             "reply_text": reply,
             "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": None,
-            "suggestions": ["اعرض وظائف Frontend", "وظائف ذوي الهمم", "شغل أونلاين"],
+            **ui_p,
         }
 
-    jid = str(target_job.get("id") or "")
-    j_title = str(target_job.get("title") or "الوظيفة")
-    j_comp = str(target_job.get("company_name") or "الشركة")
+    if any(w in low for w in ("كورس", "كورسات", "roadmap", "خارطة طريق")):
+        out = execute_nova_tool(db, tool_name="open_platform_feature", arguments={"feature": "course", "job_title": msg}, last_jobs=last_jobs, current_user=current_user)
+        reply = f"جهّزتلك الكورس التأهيلي وخارطة الطريق يا {fname}، اضغط على الزر تحت عشان نبدأ فورًا!"
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **out["ui_payload"]}
 
-    # وظيفة خارجية موثّقة -> نفتح رابط التقديم المباشر الرسمي
-    if target_job.get("is_external") or jid.startswith("EXT-"):
-        url = str(target_job.get("apply_url") or "")
-        reply = (
-            f"وظيفة «{j_title}» في {j_comp} هي إعلان حي على منصة خارجية موثّقة. "
-            f"جهّزتلك رابط التقديم المباشر فورًا، وتقدر كمان تبني ليها Basic ATS CV بضغطة واحدة!"
-        )
-        return {
-            "intent": "apply_job",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [target_job],
-            "action": {
-                "type": "open_external",
-                "url": url,
-                "job_title": j_title,
-                "label": f"فتح رابط التقديم المباشر — {j_comp}",
-            },
-            "suggestions": ["اعملي كورس تأهيلي للوظيفة دي", "بناء Basic ATS CV", "اعرض وظائف تانية"],
-        }
-
-    # وظيفة مصرية داخلية على RULE BRIDGE -> تقديم فعلي حقيقي في قاعدة البيانات!
-    try:
-        app_rec = jobs_service.apply_to_job(
+    if any(w in low for w in ("وظيفة", "وظائف", "وظايف", "شغل", "ذوي الهمم", "مكفوف", "أونلاين", "اونلاين", "طلاب", "تدريب")):
+        pwd = any(w in low for w in ("ذوي الهمم", "مكفوف", "كفيف", "بصر", "همم"))
+        rem = any(w in low for w in ("أونلاين", "اونلاين", "عن بعد", "remote", "البيت"))
+        stu = any(w in low for w in ("طالب", "طلاب", "للطلاب"))
+        free = any(w in low for w in ("تدريب مجاني", "منحة", "depi", "iti"))
+        q = "" if (pwd or rem or stu or free) else msg
+        out = execute_nova_tool(
             db,
-            job_id=jid,
-            payload=JobApplyIn(
-                profile_id=current_user.id,
-                note="تقديم صوتي مباشر عبر مسؤول التوظيف الذكي NOVA (Easy Way).",
-            ),
+            tool_name="search_real_jobs",
+            arguments={"query": q, "pwd_only": pwd, "remote_only": rem, "student_only": stu, "free_training_only": free},
+            last_jobs=last_jobs,
             current_user=current_user,
         )
-    except HTTPException as exc:
-        if exc.status_code == 409:
-            reply = (
-                f"يا {fname}، أنت بالفعل مقدّم على وظيفة «{j_title}» في {j_comp} قبل كده! "
-                f"تقدر تتابع حالة طلبك وموعد المقابلة من لوحة التحكم، أو أبحثلك عن وظيفة تانية؟"
-            )
-            return {
-                "intent": "apply_job",
-                "mood": "idle",
-                "reply_text": reply,
-                "speech_text": _clean_for_speech(reply),
-                "jobs": [target_job],
-                "action": {"type": "open_dashboard", "label": "متابعة طلباتي في لوحة التحكم"},
-                "suggestions": ["اعرض حالة طلباتي", "اعملي اختبار AI للوظيفة دي", "شغل أونلاين"],
-            }
-        reply = f"عذرًا يا {fname}، لم أتمكن من إكمال التقديم حاليًا: {exc.detail}"
-        return {
-            "intent": "apply_job",
-            "mood": "idle",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [target_job],
-            "action": None,
-            "suggestions": ["اعرض وظائف أخرى", "ملفي الشخصي"],
-        }
+        ui_p = out["ui_payload"]
+        jobs = ui_p.get("jobs") or []
+        reply = (
+            f"لقيتلك {len(jobs)} فرص حقيقية مفتوحة الآن يا {fname}! شوف الكروت تحت وقولّي «قدّم لي على الأولى» وهنفّذها فورًا."
+            if jobs
+            else f"مفيش إعلانات مطابقة حاليًا يا {fname}، لكن جبتلك مجالات قريبة نقدر نبدأ فيها!"
+        )
+        return {"engine": "builtin_fallback", "model": "rule-bridge-local", "reply_text": reply, "speech_text": _clean_for_speech(reply), **ui_p}
 
-    certs_n = len(app_rec.get("cert_codes") or [])
-    cert_phrase = f" وأرفقت معاه {certs_n} شهادة QR موثّقة تلقائيًا" if certs_n else ""
-    reply = (
-        f"مبروك يا {fname}! تم التقديم بنجاح على وظيفة «{app_rec['job_title']}» في {app_rec['company_name']}. "
-        f"رقم طلبك هو {app_rec['id']}{cert_phrase}، ووصل إشعار فوري لمسؤول التوظيف! "
-        f"تحب أفتحلك كورس تأهيلي أو اختبار AI للاستعداد للمقابلة؟"
-    )
-    speech = (
-        f"مبروك يا {fname}! تم التقديم بنجاح على وظيفة {app_rec['job_title']} في {app_rec['company_name']}{cert_phrase}. "
-        f"وصل إشعار فوري لمسؤول التوظيف. تحب أجهزلك اختبار ذكاء اصطناعي أو كورس تأهيلي عشان تكون جاهز للمقابلة؟"
-    )
+    reply = f"أهلاً يا {fname}! أنا نوفا (NOVA) من فريق Easy Way. قولي بتدور على وظيفة إيه أو محتاج مساعدة في إيه النهارده؟"
     return {
-        "intent": "apply_job",
+        "engine": "builtin_fallback",
+        "model": "rule-bridge-local",
+        "intent": "greeting",
         "mood": "happy",
         "reply_text": reply,
-        "speech_text": _clean_for_speech(speech),
-        "jobs": [{**target_job, "already_applied": True}],
-        "applied_application": app_rec,
-        "action": {
-            "type": "application_created",
-            "application_id": app_rec["id"],
-            "job_id": jid,
-            "job_title": app_rec["job_title"],
-            "career_id": target_job.get("career_id", "frontend"),
-            "label": "فتح لوحة متابعة الطلبات",
-        },
-        "suggestions": [
-            f"اعملي اختبار AI لـ {app_rec['job_title'][:32]}",
-            "ما هي مسوغات التعيين المطلوبة؟",
-            "اعرض حالة طلباتي",
-        ],
-    }
-
-
-def _execute_job_search(
-    db: Session,
-    query: str,
-    *,
-    pwd_only: bool = False,
-    remote_only: bool = False,
-    student_only: bool = False,
-    free_only: bool = False,
-    current_user: Optional[UserProfile] = None,
-    ai_intro: str = "",
-) -> Dict[str, Any]:
-    fname = _first_name(current_user)
-    clean_q = (query or "").strip()
-
-    # 1) لو فيه فلتر محدد (ذوي الهمم / أونلاين / طلاب / تدريب مجاني) نستخدم search_jobs المصري الدقيق
-    if pwd_only or remote_only or student_only or free_only or not clean_q:
-        res = jobs_service.search_jobs(
-            db,
-            q=clean_q,
-            student_only=student_only,
-            remote_only=remote_only,
-            pwd_only=pwd_only,
-            free_training_only=free_only,
-            profile_id=current_user.id if current_user else None,
-            user_email=current_user.email if current_user else None,
-        )
-        raw_jobs = (res.get("jobs") or [])[:3]
-        cards = [_compact_job_card(j, i + 1) for i, j in enumerate(raw_jobs)]
-
-        if cards:
-            scope_parts = []
-            if pwd_only:
-                scope_parts.append("المخصصة والمجهزة لذوي الهمم")
-            if remote_only:
-                scope_parts.append("للعمل أونلاين عن بُعد")
-            if student_only:
-                scope_parts.append("المناسبة للطلاب")
-            if free_only:
-                scope_parts.append("للتدريبات المجانية المعتمدة")
-            if clean_q:
-                scope_parts.append(f"في مجال «{clean_q}»")
-            scope_txt = " ".join(scope_parts) or "المتاحة الآن على المنصة"
-
-            lines = [f"لقيتلك {len(cards)} فرص حقيقية منشورة الآن {scope_txt}:"]
-            speech_parts = [
-                ai_intro.strip() if ai_intro else f"لقيتلك {len(cards)} فرص حقيقية متاحة دلوقتي {scope_txt}."
-            ]
-            ordinals_ar = ["الأولى", "الثانية", "الثالثة", "الرابعة"]
-            for idx, c in enumerate(cards[:3]):
-                sal = f" — الراتب: {c['salary_range']}" if c.get("salary_range") else ""
-                lines.append(f"{idx + 1}) {c['title']} في {c['company_name']} ({c['work_mode_label']}){sal}")
-                speech_parts.append(
-                    f"الوظيفة {ordinals_ar[idx]}: {c['title']} في شركة {c['company_name']}، {c['work_mode_label']}."
-                )
-            lines.append("قولّي «قدّم لي على الأولى» أو اضغط تقديم فوري على أي كارت وهقدّم لك بملفك حالاً!")
-            speech_parts.append("قولّي قدّم لي على الأولى أو الثانية وهقدّم لك عليها فورًا بملفك المسجّل!")
-
-            return {
-                "intent": "search_jobs",
-                "mood": "happy",
-                "reply_text": "\n".join(lines),
-                "speech_text": _clean_for_speech(" ".join(speech_parts)),
-                "jobs": cards,
-                "action": {
-                    "type": "jobs_found",
-                    "filter": (
-                        "pwd" if pwd_only else "remote" if remote_only else "student" if student_only else "free" if free_only else "all"
-                    ),
-                    "query": clean_q,
-                },
-                "suggestions": [
-                    "قدّم لي على الوظيفة الأولى",
-                    "اعملي كورس تأهيلي للأولى",
-                    "اعملي اختبار AI للوظيفة الأولى",
-                ],
-            }
-
-    # 2) بحث حي شامل بالمسمى الوظيفي عبر محرك البحث الحي الموثّق (مصري + عالمي عن بعد)
-    live = live_jobs_service.smart_live_job_search(
-        db,
-        query=clean_q,
-        remote_only=remote_only,
-        include_external=True,
-        current_user=current_user,
-    )
-    found_jobs = (live.get("jobs") or [])[:3]
-    cards = [_compact_job_card(j, i + 1) for i, j in enumerate(found_jobs)]
-
-    if cards:
-        ordinals_ar = ["الأولى", "الثانية", "الثالثة", "الرابعة"]
-        lines = [f"بحثتلك بشكل حي ولقيت {len(cards)} إعلانات حقيقية مفتوحة الآن لـ «{clean_q}»:"]
-        speech_parts = [f"لقيتلك {len(cards)} وظائف حقيقية مفتوحة دلوقتي لمجال {clean_q}."]
-        for idx, c in enumerate(cards[:3]):
-            sal = f" — {c['salary_range']}" if c.get("salary_range") else ""
-            lines.append(f"{idx + 1}) {c['title']} — {c['company_name']} ({c['work_mode_label']}){sal}")
-            speech_parts.append(f"الوظيفة {ordinals_ar[idx]}: {c['title']} في {c['company_name']}.")
-        lines.append("تقدر تقولي «قدّم لي على الأولى» أو «اعملي كورس تأهيلي» وهنفّذها فورًا!")
-        speech_parts.append("تحب أقدّم لك على الأولى ولا أعملك كورس تأهيلي ليها؟")
-        return {
-            "intent": "search_jobs",
-            "mood": "happy",
-            "reply_text": "\n".join(lines),
-            "speech_text": _clean_for_speech(" ".join(speech_parts)),
-            "jobs": cards,
-            "action": {"type": "jobs_found", "query": clean_q},
-            "suggestions": [
-                "قدّم لي على الوظيفة الأولى",
-                f"اعملي كورس تأهيلي لـ {clean_q[:28]}",
-                f"اعملي اختبار AI لـ {clean_q[:28]}",
-            ],
-        }
-
-    # 3) صدق كامل لو المسمى غير متاح الآن -> عرض البدائل القريبة بدون أي إعلانات وهمية
-    alts = live.get("alternatives") or []
-    alt_names = [a.get("title_ar") or a.get("query") for a in alts[:3] if a]
-    alt_str = " أو ".join(alt_names) if alt_names else "Frontend Developer أو Data Analyst أو خدمة عملاء"
-    reply = (
-        f"بكل صدق يا {fname}، مفيش إعلانات حقيقية منشورة حاليًا للمسمى «{clean_q}» على المنصة أو المنصات الموثّقة. "
-        f"لكن أقدر أبحثلك في مجالات قريبة متاحة الآن زي: {alt_str}، أو أعملك كورس تأهيلي كامل بـ AI للمجال ده!"
-    )
-    sugs = [f"ابحث عن {a}" for a in alt_names[:2]] + [f"اعملي كورس تأهيلي لـ {clean_q[:26]}"]
-    return {
-        "intent": "search_jobs",
-        "mood": "idle",
-        "reply_text": reply,
         "speech_text": _clean_for_speech(reply),
         "jobs": [],
-        "alternatives": alts[:3],
-        "action": {"type": "no_exact_jobs", "query": clean_q},
-        "suggestions": sugs[:3],
-    }
-
-
-def _execute_official_docs(db: Session, message: str, current_user: Optional[UserProfile]) -> Dict[str, Any]:
-    fname = _first_name(current_user)
-    res = guide_service.smart_search(db, q=message, use_ai=False, current_user=current_user)
-    guide = res.get("smart_guide")
-    if guide:
-        title = guide.get("title") or "الدليل الرسمي"
-        raw_docs = (guide.get("required_documents") or [])[:5]
-        docs = [
-            str(
-                d.get("label") or d.get("name") or d.get("title") or d.get("text") or ""
-                if isinstance(d, dict)
-                else d
-            ).strip()
-            for d in raw_docs
-        ]
-        docs = [d for d in docs if d]
-        hotline = guide.get("hotline") or ""
-        source_name = guide.get("source_name") or "الجهة الحكومية الرسمية"
-        docs_bullet = "\n".join(f"- {d}" for d in docs)
-        hot_txt = f"\nالخط الساخن الرسمي: {hotline}" if hotline else ""
-        reply = f"بخصوص «{title}» ({source_name}):\nالأوراق المطلوبة:\n{docs_bullet}{hot_txt}"
-        speech_docs = "، ".join(docs[:4])
-        speech = (
-            f"بخصوص {title} من {source_name}. أهم الأوراق المطلوبة هي: {speech_docs}. "
-            + (f"والخط الساخن الرسمي هو {hotline}. " if hotline else "")
-            + "تحب أفتحلك صفحة الدليل الرسمي الكامل؟"
-        )
-        return {
-            "intent": "official_docs",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(speech),
-            "jobs": [],
-            "official_doc": {
-                "title": title,
-                "source_name": source_name,
-                "source_url": guide.get("source_url", ""),
-                "hotline": hotline,
-                "required_documents": docs,
-            },
-            "action": {"type": "open_docs", "query": message, "label": f"فتح دليل {title}"},
-            "suggestions": ["مسوغات التعيين الكاملة", "نموذج 111 كشف طبي", "اعرض وظائف متاحة الآن"],
-        }
-
-    reply = (
-        f"يا {fname}، أقدر أساعدك في أي ورقة رسمية مصرية زي كعب العمل، الفيش والتشبيه، نموذج 111، "
-        f"برنت التأمينات، أو مسوغات التعيين الكاملة. قولّي اسم الورقة اللي محتاجها وهقرألك المطلوب فورًا!"
-    )
-    return {
-        "intent": "official_docs",
-        "mood": "idle",
-        "reply_text": reply,
-        "speech_text": _clean_for_speech(reply),
-        "jobs": [],
-        "action": {"type": "open_docs", "query": "", "label": "فتح دليل الأوراق الرسمية"},
-        "suggestions": ["ورق كعب العمل", "نموذج 111 للتعيين", "مسوغات التعيين الكاملة"],
-    }
-
-
-def _execute_my_status(db: Session, current_user: Optional[UserProfile]) -> Dict[str, Any]:
-    fname = _first_name(current_user)
-    if not current_user:
-        reply = f"يا {fname}، سجّل دخولك الأول عشان أقدر أقرألك حالة طلباتك وشهادات الـ QR بتاعتك."
-        return {
-            "intent": "my_status",
-            "mood": "idle",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": {"type": "open_auth", "label": "تسجيل الدخول"},
-            "suggestions": ["اعرض وظائف متاحة", "وظائف ذوي الهمم"],
-        }
-
-    apps = db.scalars(
-        select(JobApplication)
-        .where(JobApplication.profile_id == current_user.id)
-        .order_by(JobApplication.created_at.desc())
-        .limit(5)
-    ).all()
-    certs_cnt = int(
-        db.scalar(
-            select(func.count(ExamAttempt.id)).where(
-                ExamAttempt.profile_id == current_user.id,
-                ExamAttempt.passed.is_(True),
-            )
-        )
-        or 0
-    )
-
-    if not apps:
-        reply = (
-            f"يا {fname}، معاك حاليًا {certs_cnt} شهادة QR معتمدة، ولسه مقدّمتش على وظائف جديدة. "
-            f"قولّي بتدور على مجال إيه وهجيبلك أفضل الفرص الحقيقية نقدم عليها سوا!"
-        )
-    else:
-        latest = apps[0]
-        reply = (
-            f"ملخص حسابك يا {fname}: عندك {len(apps)} طلبات توظيف مسجّلة و{certs_cnt} شهادة QR موثّقة. "
-            f"آخر طلب كان على «{latest.job_title}» في {latest.company_name} وحالته الحالية: "
-            f"{jobs_service.APP_STATUS_LABELS.get(latest.status, latest.status)}."
-        )
-    return {
-        "intent": "my_status",
-        "mood": "happy" if apps or certs_cnt else "idle",
-        "reply_text": reply,
-        "speech_text": _clean_for_speech(reply),
-        "jobs": [],
-        "action": {"type": "open_dashboard", "label": "فتح لوحة متابعة حسابي"},
-        "suggestions": ["اعرض وظائف مناسبة لمهاراتي", "بناء Basic ATS CV", "ما هي مسوغات التعيين؟"],
+        "action": None,
+        "suggestions": ["وظائف ذوي الهمم", "شغل أونلاين", "وظائف Frontend", "ورق كعب العمل"],
     }
 
 
@@ -747,287 +1140,23 @@ def nova_chat(
     last_jobs: Optional[List[Dict[str, Any]]] = None,
     current_user: Optional[UserProfile] = None,
 ) -> Dict[str, Any]:
-    """
-    العقل الرئيسي لمسؤول التوظيف الصوتي الذكي NOVA (Easy Way Team).
-    يدمج الفهم السريع للأوامر الحقيقية مع Gemini AI للمحادثات الطبيعية،
-    مع ضمان الصدق 100% وعدم التوقف أبدًا.
-    """
+    """نقطة الدخول الموحدة لمحادثة NOVA: تتصل بـ Gemini مباشرة أولاً مع أدوات حقيقية، مع fallback آمن عند عدم توفر مفتاح."""
     msg = (message or "").strip()
-    fname = _first_name(current_user)
     prev_jobs = list(last_jobs or [])
-    low = msg.lower()
 
-    # 0) ترحيب قصير مباشر (مثل: "أهلاً يا نوفا"، "إزيك"، "السلام عليكم")
-    stripped_greet = re.sub(r"[!؟?.,،]+", "", low).strip()
-    greet_no_name = re.sub(r"\b(?:يا\s+)?(?:نوفا|nova)\b", "", stripped_greet).strip()
-    if (
-        stripped_greet in _GREETING_ONLY
-        or greet_no_name in _GREETING_ONLY
-        or (len(stripped_greet) <= 26 and any(greet_no_name.startswith(g) and len(greet_no_name) <= len(g) + 8 for g in _GREETING_ONLY))
-    ):
-        reply = (
-            f"أهلاً بيك يا {fname}! أنا نوفا (NOVA)، مسؤول التوظيف الذكي من فريق Easy Way. "
-            f"أقدر أدورلك على وظائف حقيقية متاحة دلوقتي، أقدّم لك عليها بالصوت، أعملك كورس تأهيلي واختبار بشهادة QR، "
-            f"أو أشرحلك أي أوراق رسمية للتعيين. تحب نبدأ بإيه؟"
-        )
-        return {
-            "intent": "greeting",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": None,
-            "suggestions": ["وظائف ذوي الهمم", "شغل أونلاين", "وظائف Frontend", "ورق كعب العمل"],
-        }
-
-    # 1) أمر تقديم مباشر واضح بالصوت ("قدّم لي على الأولى" / "قدم على Paymob")
-    if _has_any(msg, _APPLY_VERBS):
-        target = _resolve_target_job(db, msg, prev_jobs)
-        return _execute_voice_apply(db, target, current_user)
-
-    # 2) استعلام صريح عن الأوراق الرسمية المصرية
-    if _has_any(msg, _PAPERWORK_KEYWORDS):
-        return _execute_official_docs(db, msg, current_user)
-
-    # 3) استعلام صريح عن حالة الطلبات والشهادات
-    if _has_any(msg, _STATUS_VERBS):
-        return _execute_my_status(db, current_user)
-
-    # 4) طلب صريح لبناء Basic ATS CV
-    if _has_any(msg, _CV_VERBS):
-        reply = (
-            f"تحت أمرك يا {fname}! جهّزتلك منشئ السيرة الذاتية الاحترافي بنظام Basic ATS "
-            f"واللي هيدمج تلقائيًا مهاراتك وشهادات الـ QR الموثّقة بتاعتك. اضغط على الزر تحت أو قولي لو عايز أفتحهولك فورًا!"
-        )
-        return {
-            "intent": "open_cv",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": {"type": "open_cv", "label": "فتح منشئ Basic ATS CV الآن"},
-            "suggestions": ["اعرض وظائف مناسبة لي", "اعملي اختبار AI", "ورق مسوغات التعيين"],
-        }
-
-    # 5) طلب صريح لكورس تأهيلي أو خارطة طريق
-    if _has_any(msg, _COURSE_VERBS) and not _has_any(msg, ("وظيفة", "وظائف", "وظايف", "شغل")):
-        ord_idx = _extract_ordinal_index(msg)
-        target = prev_jobs[ord_idx] if (0 <= ord_idx < len(prev_jobs)) else None
-        role_title = (target.get("title") if target else "") or _extract_search_query_clean(msg) or "Frontend Developer"
-        career = match_career(role_title)
-        cid = (target.get("career_id") if target else None) or (career["id"] if career else "frontend")
-        reply = (
-            f"ممتاز يا {fname}! هجهزلك الآن كورس تأهيلي كامل وخارطة طريق مرتّبة بفيديوهات يوتيوب مختارة لمجال «{role_title}»، "
-            f"وبعد ما تخلصه هتقدر تمتحن اختبار AI وتطلع شهادة QR موثّقة!"
-        )
-        return {
-            "intent": "open_course",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": {
-                "type": "open_course",
-                "job_title": role_title,
-                "career_id": cid,
-                "label": f"فتح الكورس التأهيلي لـ {role_title[:32]}",
-            },
-            "suggestions": [f"اعملي اختبار AI لـ {role_title[:24]}", f"ابحث عن وظائف {role_title[:24]}"],
-        }
-
-    # 6) طلب صريح لاختبار AI وشهادة QR
-    if _has_any(msg, _EXAM_VERBS):
-        ord_idx = _extract_ordinal_index(msg)
-        target = prev_jobs[ord_idx] if (0 <= ord_idx < len(prev_jobs)) else None
-        role_title = (target.get("title") if target else "") or _extract_search_query_clean(msg) or "Frontend Developer"
-        career = match_career(role_title)
-        cid = (target.get("career_id") if target else None) or (career["id"] if career else "frontend")
-        reply = (
-            f"جاهز يا {fname}! أقدر أولّدلك الآن اختبار ذكاء اصطناعي عملي واقعي لمجال «{role_title}»، "
-            f"ولو اجتزته هتصدرلك شهادة معتمدة بـ QR Code تضاف تلقائيًا في الـ CV!"
-        )
-        return {
-            "intent": "open_exam",
-            "mood": "happy",
-            "reply_text": reply,
-            "speech_text": _clean_for_speech(reply),
-            "jobs": [],
-            "action": {
-                "type": "open_exam",
-                "job_title": role_title,
-                "career_id": cid,
-                "label": f"بدء اختبار AI لـ {role_title[:32]}",
-            },
-            "suggestions": ["اعملي كورس تأهيلي أولاً", "بناء Basic ATS CV"],
-        }
-
-    # 7) محاولة الفهم الذكي عبر Gemini AI للمحادثات الطبيعية المعقّدة والأسئلة المفتوحة
-    pwd_flag = _has_any(msg, _PWD_KEYWORDS) or bool(current_user and current_user.is_pwd and _has_any(msg, ("مناسبة لي", "مناسب لي", "شغل ليا")))
-    remote_flag = _has_any(msg, _REMOTE_KEYWORDS)
-    student_flag = _has_any(msg, _STUDENT_KEYWORDS)
-    free_flag = _has_any(msg, _FREE_TRAINING_KEYWORDS)
-
-    # لو الطلب فلتر وظائف صريح بدون سؤال مفتوح -> نفّذ فورًا بدون انتظار شبكة
-    clean_q = _extract_search_query_clean(msg)
-    explicit_job_words = _has_any(msg, ("وظيفة", "وظائف", "وظايف", "شغل", "فرص", "فرصة", "job", "jobs", "تدريب", "منحة"))
-    if (pwd_flag or remote_flag or student_flag or free_flag) and (explicit_job_words or len(msg) <= 45):
-        return _execute_job_search(
-            db,
-            clean_q,
-            pwd_only=pwd_flag,
-            remote_only=remote_flag,
-            student_only=student_flag,
-            free_only=free_flag,
-            current_user=current_user,
-        )
-
-    # استشارة Gemini NLU لفهم المحادثات الحرة ("أنا خريج تجارة ومحتار أشتغل إيه"، "عندي خبرة في...")
-    user_skills_str = ""
-    if current_user:
-        try:
-            sks = json.loads(current_user.skills_json or "[]")
-            user_skills_str = ", ".join(sks[:8])
-        except Exception:
-            user_skills_str = ""
-
-    last_jobs_ctx = "\n".join(
-        f"  [{i}] {j.get('title')} — {j.get('company_name')} (id={j.get('id')})"
-        for i, j in enumerate(prev_jobs[:4])
-    ) or "لا توجد وظائف معروضة بعد"
-
-    hist_ctx = "\n".join(
-        f"{'المستخدم' if h.get('role') == 'user' else 'NOVA'}: {str(h.get('content') or '')[:220]}"
-        for h in (history or [])[-6:]
+    direct = _call_direct_gemini_agent(
+        db,
+        message=msg,
+        history=list(history or []),
+        last_jobs=prev_jobs,
+        current_user=current_user,
     )
+    if direct is not None:
+        return direct
 
-    nlu_prompt = (
-        f"اسم المستخدم: {fname}\n"
-        f"مهارات المستخدم المسجلة: {user_skills_str or 'غير محددة'}\n"
-        f"ذوي الهمم في الملف: {'نعم' if (current_user and current_user.is_pwd) else 'لا'}\n"
-        f"الوظائف التي عرضتها للمستخدم في الرسالة السابقة:\n{last_jobs_ctx}\n"
-        f"آخر رسائل المحادثة:\n{hist_ctx or 'بداية المحادثة'}\n\n"
-        f"رسالة المستخدم الآن: «{msg}»\n\n"
-        "حلّل نية المستخدم بدقة وأعد JSON مطابقًا للمخطط. "
-        "لو المستخدم يسأل عن وظيفة أو يذكر مؤهلاته/مهاراته ليعرف الوظائف المناسبة، اجعل intent='search_jobs' "
-        "وضع في search_query المسمى الوظيفي الأنسب (مثل Frontend أو محاسب أو خدمة عملاء أو Data Analyst أو فارغ لو يطلب فلترًا عامًا مثل ذوي الهمم أو أونلاين). "
-        "اجعل reply_text و speech_text دافئين، مختصرين (2 إلى 3 جمل كحد أقصى)، بلهجة مصرية مهنية راقية بدون أي إيموجي أو رموز ماركداون، "
-        "ولا تخترع أبدًا أسماء شركات أو وظائف من خيالك."
+    return _offline_fallback_nova(
+        db,
+        message=msg,
+        last_jobs=prev_jobs,
+        current_user=current_user,
     )
-    sys_inst = (
-        "أنت نوفا (NOVA)، مسؤول التوظيف الصوتي الذكي لمنصة RULE BRIDGE من تطوير فريق Easy Way. "
-        "شخصيتك ودودة، إنسانية، سريعة البديهة، وداعمة جدًا لذوي الهمم والمكفوفين والباحثين عن عمل في مصر."
-    )
-    ai_plan = call_gemini_custom_json(nlu_prompt, _NOVA_NLU_SCHEMA, system_instruction=sys_inst)
-
-    if isinstance(ai_plan, dict):
-        intent = str(ai_plan.get("intent") or "advice")
-        ai_q = str(ai_plan.get("search_query") or "").strip() or clean_q
-        ai_pwd = bool(ai_plan.get("filter_pwd")) or pwd_flag
-        ai_remote = bool(ai_plan.get("filter_remote")) or remote_flag
-        ai_student = bool(ai_plan.get("filter_student")) or student_flag
-        ai_free = bool(ai_plan.get("filter_free_training")) or free_flag
-        ai_idx = int(ai_plan.get("target_job_index") if ai_plan.get("target_job_index") is not None else -1)
-        ai_reply = strip_emojis(ai_plan.get("reply_text") or "")
-        ai_speech = _clean_for_speech(ai_plan.get("speech_text") or ai_reply)
-        ai_sugs = [strip_emojis(s)[:44] for s in (ai_plan.get("follow_up_suggestions") or [])[:3] if str(s).strip()]
-
-        if intent == "apply_job":
-            target = _resolve_target_job(db, msg, prev_jobs, target_idx=ai_idx)
-            return _execute_voice_apply(db, target, current_user)
-        if intent == "official_docs":
-            return _execute_official_docs(db, ai_q or msg, current_user)
-        if intent == "my_status":
-            return _execute_my_status(db, current_user)
-        if intent == "open_cv":
-            return {
-                "intent": "open_cv",
-                "mood": "happy",
-                "reply_text": ai_reply or f"هفتحلك منشئ السيرة الذاتية Basic ATS الآن يا {fname}.",
-                "speech_text": ai_speech or f"هفتحلك منشئ السيرة الذاتية الآن يا {fname}.",
-                "jobs": [],
-                "action": {"type": "open_cv", "label": "فتح منشئ Basic ATS CV"},
-                "suggestions": ai_sugs or ["اعرض وظائف متاحة", "اعملي اختبار AI"],
-            }
-        if intent == "open_course":
-            role_t = ai_q or "Frontend Developer"
-            c_obj = match_career(role_t)
-            return {
-                "intent": "open_course",
-                "mood": "happy",
-                "reply_text": ai_reply or f"جهّزتلك مسار وكورس تأهيلي كامل لـ «{role_t}».",
-                "speech_text": ai_speech or f"جهّزتلك كورس تأهيلي كامل لمجال {role_t}.",
-                "jobs": [],
-                "action": {
-                    "type": "open_course",
-                    "job_title": role_t,
-                    "career_id": c_obj["id"] if c_obj else "frontend",
-                    "label": f"فتح الكورس التأهيلي لـ {role_t[:32]}",
-                },
-                "suggestions": ai_sugs or [f"اعملي اختبار AI لـ {role_t[:24]}", "اعرض وظائف متاحة"],
-            }
-        if intent == "open_exam":
-            role_t = ai_q or "Frontend Developer"
-            c_obj = match_career(role_t)
-            return {
-                "intent": "open_exam",
-                "mood": "happy",
-                "reply_text": ai_reply or f"جهّزتلك اختبار AI عملي بشهادة QR لمجال «{role_t}».",
-                "speech_text": ai_speech or f"جهّزتلك اختبار ذكاء اصطناعي بشهادة موثّقة لمجال {role_t}.",
-                "jobs": [],
-                "action": {
-                    "type": "open_exam",
-                    "job_title": role_t,
-                    "career_id": c_obj["id"] if c_obj else "frontend",
-                    "label": f"بدء اختبار AI لـ {role_t[:32]}",
-                },
-                "suggestions": ai_sugs or ["بناء Basic ATS CV", "اعملي كورس تأهيلي"],
-            }
-        if intent == "search_jobs":
-            return _execute_job_search(
-                db,
-                ai_q,
-                pwd_only=ai_pwd,
-                remote_only=ai_remote,
-                student_only=ai_student,
-                free_only=ai_free,
-                current_user=current_user,
-                ai_intro=ai_speech,
-            )
-
-        # نصيحة مهنية أو محادثة تفاعلية حرة من NOVA
-        if ai_reply:
-            return {
-                "intent": intent,
-                "mood": str(ai_plan.get("mood") or "idle"),
-                "reply_text": ai_reply,
-                "speech_text": ai_speech or _clean_for_speech(ai_reply),
-                "jobs": [],
-                "action": None,
-                "suggestions": ai_sugs or ["وظائف ذوي الهمم", "شغل أونلاين", "اعرض الوظائف المتاحة"],
-            }
-
-    # 8) خط الدفاع الاحتياطي الذكي (لو Gemini غير متاح أو بطيء) -> ابحث عن وظائف أو قدّم توجيهًا عمليًا
-    if clean_q or explicit_job_words or pwd_flag or remote_flag or student_flag or free_flag:
-        return _execute_job_search(
-            db,
-            clean_q,
-            pwd_only=pwd_flag,
-            remote_only=remote_flag,
-            student_only=student_flag,
-            free_only=free_flag,
-            current_user=current_user,
-        )
-
-    fallback_reply = (
-        f"سمعتك كويس يا {fname}! قولّي اسم الوظيفة اللي بتدور عليها (زي مطور واجهات، محاسب، مصمم جرافيك، أو وظائف ذوي الهمم)، "
-        f"وأنا هبحثلك فورًا وأقدّم لك عليها بالصوت!"
-    )
-    return {
-        "intent": "advice",
-        "mood": "idle",
-        "reply_text": fallback_reply,
-        "speech_text": _clean_for_speech(fallback_reply),
-        "jobs": [],
-        "action": None,
-        "suggestions": ["وظائف ذوي الهمم", "وظائف Frontend", "شغل أونلاين", "ورق كعب العمل"],
-    }

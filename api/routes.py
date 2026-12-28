@@ -168,7 +168,7 @@ def ai_ask(
     return res
 
 
-@router.post("/ai/nova/chat", tags=["المساعد الذكي AI"], summary="محادثة صوتية ونصية تفاعلية مع مسؤول التوظيف الذكي NOVA (Easy Way)")
+@router.post("/ai/nova/chat", tags=["المساعد الذكي AI"], summary="محادثة مباشرة مع Gemini عبر مسؤول التوظيف الذكي NOVA (Easy Way)")
 def ai_nova_chat(
     payload: schemas.NovaChatIn,
     current_user: Optional[UserProfile] = Depends(get_current_user_optional),
@@ -188,10 +188,72 @@ def ai_nova_chat(
         action="nova_voice_interaction",
         entity_type="nova",
         entity_id=str(res.get("intent") or "chat"),
-        summary=f"محادثة مع NOVA ({res.get('intent')}): «{payload.message[:80]}»",
-        details={"intent": res.get("intent"), "jobs_count": len(res.get("jobs") or [])},
+        summary=f"محادثة مع NOVA ({res.get('engine', 'gemini')}): «{payload.message[:80]}»",
+        details={"intent": res.get("intent"), "model": res.get("model"), "jobs_count": len(res.get("jobs") or [])},
     )
     return res
+
+
+@router.post("/ai/nova/live-session", tags=["المساعد الذكي AI"], summary="إنشاء جلسة صوتية حية مباشرة على Gemini Live 1 (WebRTC + Ephemeral Token)")
+def ai_nova_live_session(
+    payload: schemas.NovaLiveSessionIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    res = nova_service.create_nova_live_session(
+        db,
+        current_user=current_user,
+        voice_gender=payload.voice_gender,
+        last_jobs=payload.last_jobs,
+    )
+    _log_user_action(
+        db,
+        current_user,
+        action="nova_live_call_started",
+        entity_type="nova",
+        entity_id=res.get("interaction_id", "")[:48],
+        summary=f"بدء مكالمة صوتية حية مع NOVA (Gemini Live 1 — {res.get('voice_id')})",
+        details={"model": res.get("model"), "voice_id": res.get("voice_id")},
+    )
+    return res
+
+
+@router.post("/ai/nova/tool", tags=["المساعد الذكي AI"], summary="تنفيذ أداة RULE BRIDGE حقيقية يستدعيها Gemini Live أثناء المكالمة الصوتية")
+def ai_nova_tool(
+    payload: schemas.NovaToolExecIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    res = nova_service.execute_nova_tool(
+        db,
+        tool_name=payload.tool_name,
+        arguments=payload.arguments,
+        last_jobs=payload.last_jobs,
+        current_user=current_user,
+    )
+    _log_user_action(
+        db,
+        current_user,
+        action="nova_live_tool_call",
+        entity_type="nova",
+        entity_id=payload.tool_name[:48],
+        summary=f"تنفيذ أداة عبر مكالمة NOVA الحية: {payload.tool_name}",
+        details={"tool_name": payload.tool_name},
+    )
+    return res
+
+
+@router.post("/ai/nova/tts", tags=["المساعد الذكي AI"], summary="توليد صوت مصري بشري طبيعي لنوفا عبر Gemini 3.8 Flash-Lite TTS")
+def ai_nova_tts(payload: schemas.NovaTtsIn):
+    audio_bytes, mime = nova_service.synthesize_nova_tts(
+        text=payload.text,
+        voice_gender=payload.voice_gender,
+    )
+    return Response(
+        content=audio_bytes,
+        media_type=mime,
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 # ---------------------------------------------------------------------------

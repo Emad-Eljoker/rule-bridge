@@ -2632,3 +2632,71 @@ def test_v61_nova_voice_recruiter_agent_end_to_end():
     assert client.get("/assets/nova-avatar.jpg").status_code == 200
 
 
+def test_v62_nova_live_tool_executor_and_endpoints():
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "سارة أحمد حسن",
+            "email": "sara.novalive.v62@test.eg",
+            "password": "NovaLive@123",
+            "role": "job_seeker",
+            "city": "القاهرة",
+            "skills": ["react", "javascript"],
+            "is_pwd": True,
+        },
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['token']}"}
+
+    # 1) أداة البحث الحقيقي التي يستدعيها Gemini Live عبر DataChannel
+    t_search = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "search_real_jobs", "arguments": {"query": "ذوي الهمم", "pwd_only": True}},
+    )
+    assert t_search.status_code == 200
+    s_out = t_search.json()
+    assert s_out["tool_result"]["found"] is True
+    jobs = s_out["ui_payload"]["jobs"]
+    assert len(jobs) >= 1 and all(j["is_pwd_friendly"] is True for j in jobs)
+
+    # 2) أداة التقديم الفعلي بالصوت على الوظيفة رقم 1
+    t_apply = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "apply_to_job", "arguments": {"job_rank": 1}, "last_jobs": jobs},
+    )
+    assert t_apply.status_code == 200
+    a_out = t_apply.json()
+    assert a_out["tool_result"]["ok"] is True
+    assert a_out["tool_result"]["application_id"].startswith("JAPP-")
+
+    # 3) أداة حالة الطلبات والشهادات
+    t_status = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "get_my_status", "arguments": {}},
+    )
+    assert t_status.status_code == 200
+    assert t_status.json()["tool_result"]["applications_count"] >= 1
+
+    # 4) أداة الأوراق الرسمية المصرية
+    t_docs = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "get_official_docs", "arguments": {"query": "نموذج 111"}},
+    )
+    assert t_docs.status_code == 200
+    assert t_docs.json()["tool_result"]["found"] is True
+    assert t_docs.json()["tool_result"]["hotline"] == "15344"
+
+    # 5) أداة فتح كورس تأهيلي
+    t_feat = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={"tool_name": "open_platform_feature", "arguments": {"feature": "course", "job_title": "Flutter Developer"}},
+    )
+    assert t_feat.status_code == 200
+    assert t_feat.json()["ui_payload"]["action"]["type"] == "open_course"
+
+
+
