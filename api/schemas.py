@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -820,3 +820,17 @@ class AiExamSubmitIn(BaseModel):
     profile_id: Optional[str] = Field(default=None, max_length=32)
     answers: Dict[str, int] = Field(default_factory=dict)
     verify_origin: Optional[str] = Field(default=None, max_length=240)
+
+
+class NovaChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=1200)
+    history: List[AIChatTurnIn] = Field(default_factory=list)
+    last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("message")
+    @classmethod
+    def clean_nova_message(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("يرجى قول أو كتابة رسالتك لنوفا أولاً")
+        return cleaned

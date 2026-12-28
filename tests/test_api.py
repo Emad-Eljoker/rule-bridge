@@ -2549,3 +2549,86 @@ def test_v60_user_avatar_upload_validation_and_persistence():
     assert cleared.json()["avatar_url"] == ""
     assert client.get("/api/auth/me", headers=hdr).json()["avatar_url"] == ""
 
+
+def test_v61_nova_voice_recruiter_agent_end_to_end():
+    # 1) تسجيل مستخدم كفيف / ذوي همم لتجربة NOVA الكاملة (بحث + تقديم صوتي حقيقي + أوراق رسمية)
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "كريم طارق محمود",
+            "email": "karim.nova.v61@test.eg",
+            "password": "NovaPass@123",
+            "role": "job_seeker",
+            "city": "القاهرة",
+            "skills": ["html_css", "javascript", "qa"],
+            "is_pwd": True,
+        },
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['token']}"}
+
+    # 2) ترحيب NOVA باسم المستخدم وفريق Easy Way
+    greet = client.post("/api/ai/nova/chat", headers=hdr, json={"message": "أهلاً يا نوفا"})
+    assert greet.status_code == 200
+    gdata = greet.json()
+    assert gdata["intent"] == "greeting"
+    assert "كريم" in gdata["reply_text"]
+    assert "Easy Way" in gdata["reply_text"]
+    assert gdata["speech_text"]
+
+    # 3) سؤال صوتي عن وظائف ذوي الهمم -> يعرض وظائف حقيقية مخصصة لذوي الهمم فقط
+    pwd_res = client.post(
+        "/api/ai/nova/chat",
+        headers=hdr,
+        json={"message": "عايز وظائف لذوي الهمم والمكفوفين"},
+    )
+    assert pwd_res.status_code == 200
+    pdata = pwd_res.json()
+    assert pdata["intent"] == "search_jobs"
+    assert len(pdata["jobs"]) >= 1
+    assert all(j["is_pwd_friendly"] is True for j in pdata["jobs"])
+
+    # 4) أمر صوتي مباشر للتقديم على الوظيفة الأولى -> ينفّذ تقديمًا فعليًا في قاعدة البيانات!
+    apply_res = client.post(
+        "/api/ai/nova/chat",
+        headers=hdr,
+        json={
+            "message": "قدّم لي على الوظيفة الأولى",
+            "last_jobs": pdata["jobs"],
+        },
+    )
+    assert apply_res.status_code == 200
+    adata = apply_res.json()
+    assert adata["intent"] == "apply_job"
+    assert adata["mood"] == "happy"
+    assert adata["applied_application"]["id"].startswith("JAPP-")
+    assert adata["applied_application"]["job_id"] == pdata["jobs"][0]["id"]
+
+    # تكرار نفس الأمر الصوتي على نفس الوظيفة يُبلغ المستخدم بلطف دون خطأ 500
+    dup_apply = client.post(
+        "/api/ai/nova/chat",
+        headers=hdr,
+        json={
+            "message": "قدّم لي على الأولى",
+            "last_jobs": pdata["jobs"],
+        },
+    )
+    assert dup_apply.status_code == 200
+    assert "بالفعل" in dup_apply.json()["reply_text"]
+
+    # 5) سؤال صوتي عن الأوراق الرسمية (كعب عمل) -> يرجع المستندات والخط الساخن
+    doc_res = client.post("/api/ai/nova/chat", headers=hdr, json={"message": "عايز أعرف ورق كعب العمل"})
+    assert doc_res.status_code == 200
+    ddata = doc_res.json()
+    assert ddata["intent"] == "official_docs"
+    assert ddata["official_doc"] is not None
+    assert ddata["official_doc"]["hotline"] == "19468"
+
+    # 6) سؤال صوتي عن كورس تأهيلي + فحص أصل صورة NOVA وملف nova.js على الخادم
+    course_res = client.post("/api/ai/nova/chat", headers=hdr, json={"message": "اعملي كورس تأهيلي لـ Frontend"})
+    assert course_res.status_code == 200
+    assert course_res.json()["action"]["type"] == "open_course"
+
+    assert client.get("/nova.js").status_code == 200
+    assert client.get("/assets/nova-avatar.jpg").status_code == 200
+
+

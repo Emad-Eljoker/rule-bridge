@@ -1,5 +1,5 @@
-const CACHE = "rulebridge-shell-v31";
-const ASSETS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest"];
+const CACHE = "rulebridge-shell-v32";
+const ASSETS = ["./", "index.html", "styles.css", "nova.js", "app.js", "assets/nova-avatar.jpg", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

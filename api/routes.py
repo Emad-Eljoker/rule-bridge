@@ -57,6 +57,7 @@ from .services import impact as impact_service
 from .services import jobs as jobs_service
 from .services import live_jobs as live_jobs_service
 from .services import notifications as notifications_service
+from .services import nova as nova_service
 from .services import profiles as profiles_service
 from .services import rules as rules_service
 from .services import sources as sources_service
@@ -163,6 +164,32 @@ def ai_ask(
         entity_id=res.get("category", "general"),
         summary=f"سؤال للـ AI: «{payload.question[:90]}» ({res.get('engine_used', 'builtin')})",
         details={"mode": payload.mode, "engine": res.get("engine_used"), "model": res.get("model_used")},
+    )
+    return res
+
+
+@router.post("/ai/nova/chat", tags=["المساعد الذكي AI"], summary="محادثة صوتية ونصية تفاعلية مع مسؤول التوظيف الذكي NOVA (Easy Way)")
+def ai_nova_chat(
+    payload: schemas.NovaChatIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    history_dicts = [turn.model_dump() for turn in payload.history]
+    res = nova_service.nova_chat(
+        db,
+        message=payload.message,
+        history=history_dicts,
+        last_jobs=payload.last_jobs,
+        current_user=current_user,
+    )
+    _log_user_action(
+        db,
+        current_user,
+        action="nova_voice_interaction",
+        entity_type="nova",
+        entity_id=str(res.get("intent") or "chat"),
+        summary=f"محادثة مع NOVA ({res.get('intent')}): «{payload.message[:80]}»",
+        details={"intent": res.get("intent"), "jobs_count": len(res.get("jobs") or [])},
     )
     return res
 

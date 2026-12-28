@@ -214,6 +214,7 @@
     "menu": '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>',
     "panel-right": '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/>',
     "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    "mic": '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
   };
 
   function svgIcon(name, size) {
@@ -790,6 +791,7 @@
               { path: "jobs", label: "سوق الوظائف الموثّقة", icon: "briefcase" },
               { path: "docs", label: "دليل الأوراق الرسمية", icon: "landmark" },
               { path: "ai", label: "المستشار الذكي AI", icon: "sparkles", badge: "AI" },
+              { action: "open-nova", label: "محادثة NOVA الصوتية", icon: "mic", badge: "صوت", isNova: true },
             ],
           },
           {
@@ -822,6 +824,14 @@
           <div class="ent-nav-group">
             <div class="ent-nav-group-label">${esc(g.label)}</div>
             ${g.items.map((n) => {
+              if (n.action) {
+                return `
+                  <button type="button" class="ent-nav-link ent-nav-nova" data-action="${esc(n.action)}" title="${esc(n.label)} (Alt+V)">
+                    <img class="nova-side-ico" src="assets/nova-avatar.jpg" alt="NOVA" />
+                    <span>${esc(n.label)}</span>
+                    ${n.badge ? `<span class="ent-nav-badge is-nova">${esc(n.badge)}</span>` : ""}
+                  </button>`;
+              }
               const isAct = routeName === n.path || activePath === n.path;
               return `
                 <a href="#/${n.path}" class="ent-nav-link ${isAct ? "active" : ""} ${n.isAdminTab ? "is-admin-link" : ""}" title="${esc(n.label)}" data-action="close-sidebar-nav">
@@ -2554,7 +2564,20 @@
     let resultsHtml = "";
     if (!res) {
       resultsHtml = `
-        <div class="card" style="background:var(--surface-2);border-style:dashed;text-align:center;padding:30px 20px">
+        <div class="card nova-empty-stage-card" style="background:var(--surface-2);border-style:dashed;text-align:center;padding:28px 22px;position:relative">
+          <div class="nova-corner-anchor">
+            <button type="button" class="nova-launch-btn" data-action="open-nova" aria-label="محادثة صوتية مع مسؤول التوظيف الذكي نوفا (اختصار Alt+V)">
+              <span class="nova-mini-orb">
+                <img src="assets/nova-avatar.jpg" alt="NOVA" />
+                <span class="nova-mini-dot"></span>
+              </span>
+              <span class="nova-launch-copy">
+                <b>محادثة مع مسؤول التوظيف الذكي</b>
+                <span>NOVA · صوت تفاعلي مباشر (Alt+V)</span>
+              </span>
+              <span class="nova-launch-mic">${svgIcon("mic", 15)}</span>
+            </button>
+          </div>
           <span class="ico-badge" style="width:52px;height:52px;margin:0 auto 10px">${svgIcon("search", 24)}</span>
           <b style="display:block;font-size:1.05rem;margin-bottom:6px">اكتب اسم الوظيفة التي تبحث عنها الآن</b>
           <p class="small muted" style="max-width:560px;margin:0 auto 14px">
@@ -2643,7 +2666,15 @@
             </h2>
             <div class="small muted">يعرض فقط الوظائف المفتوحة حاليًا مع 3 خيارات فورية: تقديم مباشر، اختبار AI، أو كورس تأهيلي.</div>
           </div>
-          ${res ? `<button type="button" class="btn xs ghost" data-action="clear-live-search">بحث جديد</button>` : ""}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${res ? `
+              <button type="button" class="nova-launch-btn is-compact" data-action="open-nova" title="محادثة صوتية مع NOVA">
+                <span class="nova-mini-orb"><img src="assets/nova-avatar.jpg" alt="NOVA" /><span class="nova-mini-dot"></span></span>
+                <span class="nova-launch-copy"><b>محادثة مع NOVA</b></span>
+                <span class="nova-launch-mic">${svgIcon("mic", 14)}</span>
+              </button>
+              <button type="button" class="btn xs ghost" data-action="clear-live-search">بحث جديد</button>` : ""}
+          </div>
         </div>
 
         <form id="live-job-search-form">
@@ -8943,6 +8974,16 @@
       return;
     }
 
+    if (action === "open-nova") {
+      document.documentElement.classList.remove("sidebar-open");
+      if (window.RuleBridgeNova && typeof window.RuleBridgeNova.open === "function") {
+        window.RuleBridgeNova.open();
+      } else {
+        toast("جارٍ تحميل استوديو NOVA الصوتي…", "info");
+      }
+      return;
+    }
+
     if (action === "toggle-sidebar") {
       document.documentElement.classList.toggle("sidebar-open");
       return;
@@ -9914,6 +9955,37 @@
       } catch (e) {
         clearAuthSession();
       }
+    }
+
+    if (window.RuleBridgeNova && typeof window.RuleBridgeNova.init === "function") {
+      window.RuleBridgeNova.init({
+        getProfile: () => state.profile,
+        api: api,
+        toast: toast,
+        navigateAction: (act) => {
+          if (!act || !act.type) return;
+          if (act.type === "open_course") {
+            state.ws.seekerIntent = "courses";
+            saveWorkspaceState();
+            location.hash = "#/dashboard";
+            setTimeout(() => runAiCourseRoadmap(act.job_title || "Frontend Developer", [], "beginner"), 120);
+          } else if (act.type === "open_exam") {
+            launchAiGeneratedExam({ jobTitle: act.job_title || "Frontend Developer" });
+          } else if (act.type === "open_cv") {
+            location.hash = "#/cv";
+          } else if (act.type === "open_docs") {
+            location.hash = act.query ? `#/docs?q=${encodeURIComponent(act.query)}` : "#/docs";
+          } else if (act.type === "open_auth") {
+            location.hash = "#/auth";
+          } else if (act.type === "open_dashboard" || act.type === "application_created") {
+            if (typeof invalidateSwr === "function") invalidateSwr("/api/dashboard");
+            state.ws.showFullDashboard = true;
+            saveWorkspaceState();
+            location.hash = "#/dashboard";
+            render();
+          }
+        },
+      });
     }
 
     render();
