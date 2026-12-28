@@ -553,6 +553,24 @@ def save_profile(
     return profiles_service.upsert_profile(db, payload)
 
 
+@router.post("/profiles/me/avatar", tags=["الحساب والـ CV"], summary="رفع أو تحديث أو إزالة الصورة الشخصية للحساب الحالي")
+def update_my_avatar(
+    payload: schemas.AvatarUpdateIn,
+    current_user: UserProfile = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    res = profiles_service.update_profile_avatar(db, current_user, payload.avatar_url)
+    _log_user_action(
+        db,
+        current_user,
+        action="profile_updated",
+        entity_type="user",
+        entity_id=current_user.id,
+        summary="تحديث الصورة الشخصية للحساب" if payload.avatar_url else "إزالة الصورة الشخصية للحساب",
+    )
+    return res
+
+
 @router.get("/profiles/{profile_id}", tags=["الحساب والـ CV"], summary="قراءة بيانات الحساب المسجّل")
 def read_profile(profile_id: str, db: Session = Depends(get_db)):
     return profiles_service.get_profile(db, profile_id)

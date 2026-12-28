@@ -213,6 +213,7 @@
     "moon": '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
     "menu": '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>',
     "panel-right": '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/>',
+    "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
   };
 
   function svgIcon(name, size) {
@@ -395,6 +396,27 @@
     if (!parts.length) return "RB";
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return ((parts[0][0] || "") + (parts[1][0] || "")).toUpperCase();
+  }
+
+  function safeAvatarSrc(raw) {
+    const val = String(raw || "").trim();
+    if (!val) return "";
+    if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(val) || /^https?:\/\//i.test(val)) {
+      return val;
+    }
+    return "";
+  }
+
+  function renderAvatarBadge(fullName, avatarUrl, sizePx, extraClass) {
+    const px = Number(sizePx || 32);
+    const src = safeAvatarSrc(avatarUrl);
+    const fontSize = Math.max(11, Math.round(px * 0.36));
+    const cls = "avatar-dot" + (src ? " has-photo" : "") + (extraClass ? " " + extraClass : "");
+    const style = `width:${px}px;height:${px}px;flex:0 0 ${px}px;font-size:${fontSize}px`;
+    if (src) {
+      return `<span class="${cls}" style="${style}"><img src="${esc(src)}" alt="${esc(fullName || "")}" /></span>`;
+    }
+    return `<span class="${cls}" style="${style}">${esc(initialsOf(fullName))}</span>`;
   }
 
   function uiOrigin() {
@@ -819,7 +841,7 @@
         const roleTag = isAdmin ? "مدير النظام" : (isRecruiter ? "مسؤول توظيف" : "باحث عن عمل");
         sideFoot.innerHTML = `
           <a class="ent-side-user" href="${isAdmin ? "#/admin" : "#/profile"}" title="${esc(state.profile.full_name)}">
-            <span class="avatar-dot">${esc(initialsOf(state.profile.full_name))}</span>
+            ${renderAvatarBadge(state.profile.full_name, state.profile.avatar_url, 36)}
             <div class="ent-side-user-meta">
               <b>${esc(state.profile.full_name)}</b>
               <span>${esc(roleTag)}</span>
@@ -842,7 +864,7 @@
         const roleTag = isAdmin ? "أدمن" : (isRecruiter ? "مسؤول توظيف" : "باحث عن عمل");
         acc.innerHTML = `
           <a class="profile-pill signed" href="${isAdmin ? "#/admin" : "#/profile"}">
-            <span class="avatar-dot">${esc(initialsOf(state.profile.full_name))}</span>
+            ${renderAvatarBadge(state.profile.full_name, state.profile.avatar_url, 28)}
             <span>${esc(firstName)}</span>
             <span class="role-tag ${isAdmin ? "is-admin" : ""}">${esc(roleTag)}</span>
           </a>
@@ -2947,7 +2969,7 @@
       <article class="talent-card">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:11px;min-width:0">
-            <span class="company-mark" style="width:44px;height:44px;flex-basis:44px;font-size:0.9rem">${esc(initialsOf(t.full_name))}</span>
+            ${renderAvatarBadge(t.full_name, t.avatar_url, 46)}
             <div style="min-width:0">
               <h3 style="margin:0;font-size:1.02rem;font-weight:700">${esc(t.full_name)}</h3>
               <div class="small muted" style="font-weight:600">${esc(t.headline)}</div>
@@ -4119,7 +4141,7 @@
               <article class="admin-user-card ${u.is_active ? "" : "is-suspended"}">
                 <div class="admin-user-top">
                   <div class="admin-avatar-wrap">
-                    <span class="avatar-dot" style="width:42px;height:42px;font-size:0.9rem">${esc(initialsOf(u.full_name))}</span>
+                    ${renderAvatarBadge(u.full_name, u.avatar_url, 42)}
                     ${u.has_active_session ? '<span class="admin-online-dot" title="جلسة نشطة الآن"></span>' : ""}
                   </div>
                   <div style="flex:1 1 260px;min-width:0">
@@ -7601,14 +7623,30 @@
       </div>
 
       <div class="card">
-        <div class="card-head">
-          <span class="avatar-dot" style="width:42px;height:42px;font-size:0.95rem">${esc(initialsOf(p.full_name))}</span>
-          <div>
-            <b style="display:block;font-size:1.05rem">${esc(p.full_name)}</b>
-            <span class="small muted" dir="ltr">${esc(p.email)}</span>
+        <div class="profile-avatar-header">
+          <div class="profile-avatar-picker" id="pf-avatar-preview-wrap">
+            ${renderAvatarBadge(p.full_name, p.avatar_url, 76, "profile-avatar-lg")}
+            <label for="pf-avatar-input" class="profile-avatar-cam" title="تغيير الصورة الشخصية">
+              ${svgIcon("camera", 15)}
+            </label>
           </div>
-          <span class="spacer"></span>
-          <span class="chip info">${esc(p.role_label || (p.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل"))}</span>
+          <div style="flex:1 1 220px;min-width:0">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <b style="font-size:1.12rem">${esc(p.full_name)}</b>
+              <span class="chip info">${esc(p.role_label || (p.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل"))}</span>
+            </div>
+            <div class="small muted email-ltr" style="margin-top:2px">${esc(p.email)}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+              <label for="pf-avatar-input" class="btn xs soft" style="cursor:pointer">
+                ${svgIcon("camera", 14)} <span id="pf-avatar-btn-lbl">${safeAvatarSrc(p.avatar_url) ? "تغيير الصورة الشخصية" : "رفع صورة شخصية"}</span>
+              </label>
+              <input id="pf-avatar-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              ${safeAvatarSrc(p.avatar_url)
+                ? `<button type="button" class="btn xs ghost" id="btn-pf-avatar-remove" data-action="remove-my-avatar">${svgIcon("trash", 13)} إزالة الصورة</button>`
+                : ""}
+              <span class="small muted" id="pf-avatar-hint" style="font-size:0.78rem">JPG / PNG / WebP — تُقص وتُضغط تلقائيًا</span>
+            </div>
+          </div>
         </div>
 
         <form id="profile-save-form">
@@ -8613,6 +8651,54 @@
       });
     });
 
+    // رفع الصورة الشخصية مع قص وضغط تلقائي 256x256 وحفظ فوري
+    const avInp = $("#pf-avatar-input");
+    if (avInp) {
+      avInp.addEventListener("change", () => {
+        const file = avInp.files && avInp.files[0];
+        if (!file) return;
+        if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+          toast("يرجى اختيار صورة بصيغة JPG أو PNG أو WebP", "err");
+          return;
+        }
+        const hint = $("#pf-avatar-hint");
+        if (hint) hint.textContent = "جارٍ تجهيز وحفظ الصورة…";
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = async () => {
+            try {
+              const size = 256;
+              const canvas = document.createElement("canvas");
+              canvas.width = size;
+              canvas.height = size;
+              const ctx = canvas.getContext("2d");
+              const minSide = Math.min(img.width, img.height);
+              const sx = (img.width - minSide) / 2;
+              const sy = (img.height - minSide) * 0.2;
+              ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+              const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+              const updated = await api("/api/profiles/me/avatar", {
+                method: "POST",
+                body: { avatar_url: dataUrl },
+              });
+              updated.unread_notifications = state.unreadNotifications;
+              state.profile = updated;
+              renderHeader("profile");
+              toast("تم رفع وحفظ صورتك الشخصية بنجاح!", "ok");
+              render();
+            } catch (err) {
+              if (hint) hint.textContent = "تعذر رفع الصورة";
+              toast(err.message, "err");
+            }
+          };
+          img.onerror = () => toast("ملف الصورة غير صالح", "err");
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
     // حفظ إعدادات الحساب
     const pfForm = $("#profile-save-form");
     if (pfForm) {
@@ -8835,6 +8921,25 @@
       window.addEventListener("afterprint", cleanup);
       window.print();
       setTimeout(cleanup, 1500);
+      return;
+    }
+
+    if (action === "remove-my-avatar") {
+      target.disabled = true;
+      try {
+        const updated = await api("/api/profiles/me/avatar", {
+          method: "POST",
+          body: { avatar_url: "" },
+        });
+        updated.unread_notifications = state.unreadNotifications;
+        state.profile = updated;
+        renderHeader("profile");
+        toast("تمت إزالة الصورة الشخصية بنجاح", "ok");
+        render();
+      } catch (err) {
+        target.disabled = false;
+        toast(err.message, "err");
+      }
       return;
     }
 

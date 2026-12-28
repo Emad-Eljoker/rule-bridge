@@ -1143,6 +1143,7 @@ def test_v3_sqlite_auto_migrator_upgrades_legacy_database(tmp_path):
         "user_profiles.is_active",
         "user_profiles.last_login_at",
         "user_profiles.login_count",
+        "user_profiles.avatar_url",
         "job_postings.views_count",
         "job_postings.company_id",
         "job_applications.recruiter_feedback",
@@ -2488,3 +2489,63 @@ def test_v50_exhibition_live_jobs_ai_course_ai_exam_basic_ats_and_talents(monkey
     css_resp = client.get("/styles.css")
     assert css_resp.status_code == 200
     assert "max-age=" in css_resp.headers.get("cache-control", "")
+
+
+def test_v60_user_avatar_upload_validation_and_persistence():
+    # 1) غير مسجل -> 401
+    assert client.post("/api/profiles/me/avatar", json={"avatar_url": ""}).status_code == 401
+
+    # 2) تسجيل مستخدم جديد ورفع صورة JPEG Data URL صالحة
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "ندى طارق الشافعي",
+            "email": "nada.avatar.v60@test.eg",
+            "password": "AvatarPass@123",
+            "role": "job_seeker",
+            "city": "القاهرة",
+            "skills": ["react", "typescript"],
+        },
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['token']}"}
+    assert reg["user"]["avatar_url"] == ""
+
+    sample_jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=="
+    up = client.post("/api/profiles/me/avatar", headers=hdr, json={"avatar_url": sample_jpeg})
+    assert up.status_code == 200
+    assert up.json()["avatar_url"] == sample_jpeg
+
+    # 3) الثبات في /api/auth/me و /api/recruiter/talents و /api/admin/users
+    me = client.get("/api/auth/me", headers=hdr)
+    assert me.status_code == 200
+    assert me.json()["avatar_url"] == sample_jpeg
+
+    hr_tok = client.post(
+        "/api/auth/login",
+        json={"email": "hr@paymob-demo.eg", "password": "Recruiter@123"},
+    ).json()["token"]
+    talents = client.get("/api/recruiter/talents", headers={"Authorization": f"Bearer {hr_tok}"}).json()["talents"]
+    matched = [t for t in talents if t["email"] == "nada.avatar.v60@test.eg"]
+    assert matched and matched[0]["avatar_url"] == sample_jpeg
+
+    # 4) رفض الصيغ غير الآمنة (SVG / JavaScript XSS) بـ 422
+    bad_svg = client.post(
+        "/api/profiles/me/avatar",
+        headers=hdr,
+        json={"avatar_url": "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"},
+    )
+    assert bad_svg.status_code == 422
+
+    bad_js = client.post(
+        "/api/profiles/me/avatar",
+        headers=hdr,
+        json={"avatar_url": "javascript:alert(1)"},
+    )
+    assert bad_js.status_code == 422
+
+    # 5) حذف الصورة الشخصية وإعادتها فارغة بنجاح
+    cleared = client.post("/api/profiles/me/avatar", headers=hdr, json={"avatar_url": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["avatar_url"] == ""
+    assert client.get("/api/auth/me", headers=hdr).json()["avatar_url"] == ""
+

@@ -462,7 +462,7 @@ JobAppStatus = Literal["submitted", "reviewed", "shortlisted", "accepted", "reje
 
 class UserProfileIn(BaseModel):
     profile_id: Optional[str] = Field(default=None, max_length=32)
-    role: UserRole = "job_seeker"
+    role: Literal["job_seeker", "recruiter", "admin"] = "job_seeker"
     full_name: str = Field(min_length=2, max_length=160)
     email: str = Field(min_length=3, max_length=180)
     phone: str = Field(default="", max_length=40)
@@ -480,6 +480,11 @@ class UserProfileIn(BaseModel):
     linkedin_url: str = Field(default="", max_length=300)
     github_url: str = Field(default="", max_length=300)
     portfolio_url: str = Field(default="", max_length=300)
+    avatar_url: Optional[str] = Field(default=None, max_length=450000)
+
+
+class AvatarUpdateIn(BaseModel):
+    avatar_url: str = Field(default="", max_length=450000)
 
 
 class JobPostingCreateIn(BaseModel):

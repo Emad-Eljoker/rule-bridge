@@ -43,6 +43,20 @@ ROLE_LABELS = {
 }
 
 
+def _sanitize_avatar_url(raw: Optional[str]) -> str:
+    """يتحقق من أمان الصورة الشخصية (JPEG/PNG/WEBP Data URL أو رابط HTTPS آمن فقط، ويمنع SVG/XSS)."""
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if re.match(r"^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$", val, re.IGNORECASE):
+        if len(val) > 420000:
+            raise HTTPException(status_code=422, detail="حجم الصورة كبير جدًا — يرجى اختيار صورة أصغر.")
+        return val
+    if re.match(r"^https?://[^\s<>\"']+$", val, re.IGNORECASE) and len(val) <= 500:
+        return val
+    raise HTTPException(status_code=422, detail="صيغة الصورة غير مدعومة — يرجى رفع صورة بصيغة JPG أو PNG أو WebP.")
+
+
 def _format_profile(p: UserProfile) -> Dict:
     skills = json.loads(p.skills_json or "[]")
     return {
@@ -68,6 +82,7 @@ def _format_profile(p: UserProfile) -> Dict:
         "linkedin_url": p.linkedin_url,
         "github_url": p.github_url,
         "portfolio_url": p.portfolio_url,
+        "avatar_url": getattr(p, "avatar_url", "") or "",
         "is_active": bool(getattr(p, "is_active", True)),
         "login_count": int(getattr(p, "login_count", 0) or 0),
         "last_login_at": (p.last_login_at.isoformat() + "Z") if getattr(p, "last_login_at", None) else None,
@@ -106,12 +121,14 @@ def upsert_profile(db: Session, payload) -> Dict:
             clean_skills.append(s)
 
     if prof is None:
+        safe_role = "recruiter" if payload.role == "recruiter" else "job_seeker"
+        safe_avatar = _sanitize_avatar_url(getattr(payload, "avatar_url", None)) if getattr(payload, "avatar_url", None) is not None else ""
         pid = f"USR-{secrets.token_hex(3).upper()}"
         while db.get(UserProfile, pid) is not None:
             pid = f"USR-{secrets.token_hex(3).upper()}"
         prof = UserProfile(
             id=pid,
-            role=payload.role,
+            role=safe_role,
             full_name=payload.full_name.strip(),
             email=email_clean,
             phone=payload.phone.strip(),
@@ -129,10 +146,12 @@ def upsert_profile(db: Session, payload) -> Dict:
             linkedin_url=payload.linkedin_url.strip(),
             github_url=payload.github_url.strip(),
             portfolio_url=payload.portfolio_url.strip(),
+            avatar_url=safe_avatar,
         )
         db.add(prof)
     else:
-        prof.role = payload.role
+        if prof.role != "admin" and payload.role in ("job_seeker", "recruiter"):
+            prof.role = payload.role
         prof.full_name = payload.full_name.strip()
         prof.email = email_clean
         prof.phone = payload.phone.strip()
@@ -150,10 +169,21 @@ def upsert_profile(db: Session, payload) -> Dict:
         prof.linkedin_url = payload.linkedin_url.strip()
         prof.github_url = payload.github_url.strip()
         prof.portfolio_url = payload.portfolio_url.strip()
+        if getattr(payload, "avatar_url", None) is not None:
+            prof.avatar_url = _sanitize_avatar_url(payload.avatar_url)
 
     db.commit()
     db.refresh(prof)
     return _format_profile(prof)
+
+
+def update_profile_avatar(db: Session, user: UserProfile, avatar_url: str) -> Dict:
+    """تحديث أو إزالة الصورة الشخصية للمستخدم الحالي فورًا."""
+    user.avatar_url = _sanitize_avatar_url(avatar_url)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return _format_profile(user)
 
 
 def get_profile(db: Session, profile_id: str) -> Dict:

@@ -1225,6 +1225,7 @@ def discover_talents(
             {
                 "id": p.id,
                 "full_name": p.full_name,
+                "avatar_url": getattr(p, "avatar_url", "") or "",
                 "headline": p.headline or (f"متخصص {', '.join(skills[:3])}" if skills else "مرشح جاهز للعمل"),
                 "bio": p.bio or "",
                 "city": p.city or "القاهرة",

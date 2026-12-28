@@ -260,6 +260,7 @@ class UserProfile(Base):
     linkedin_url: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     github_url: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     portfolio_url: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     login_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
