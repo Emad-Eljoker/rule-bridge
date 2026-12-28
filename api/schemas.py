@@ -597,8 +597,9 @@ class CvGenerateIn(BaseModel):
     profile_id: Optional[str] = Field(default=None, max_length=32)
     career_id: str = Field(default="frontend", max_length=48)
     job_id: Optional[str] = Field(default=None, max_length=32)
+    custom_job_title: str = Field(default="", max_length=200)
     language: Literal["en", "ar"] = "en"
-    template: Literal["executive", "harvard", "modern_split"] = "executive"
+    template: Literal["basic_ats", "executive", "harvard", "modern_split"] = "basic_ats"
     enhance_with_ai: bool = False
     full_name: str = Field(default="", max_length=160)
     email: str = Field(default="", max_length=180)
@@ -780,3 +781,37 @@ class TeamMemberUpsertIn(BaseModel):
     photo_url: Optional[str] = Field(default=None)
     sort_order: int = Field(default=10, ge=1, le=999)
     is_active: bool = True
+
+
+# ---------------------------------------------------------------------------
+# RULE BRIDGE v5.0 — البحث الحي الموثّق، توليد الكورسات، واختبارات الـ AI الديناميكية
+# ---------------------------------------------------------------------------
+
+
+class LiveJobSearchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=200)
+    remote_only: bool = False
+    include_external: bool = True
+
+
+class AiCourseRoadmapIn(BaseModel):
+    job_title: str = Field(min_length=2, max_length=200)
+    required_skills: List[str] = Field(default_factory=list)
+    level: Literal["beginner", "intermediate", "advanced"] = "beginner"
+    fetch_live_youtube: bool = True
+
+
+class AiExamGenerateIn(BaseModel):
+    job_title: str = Field(min_length=2, max_length=200)
+    company_name: str = Field(default="", max_length=160)
+    required_skills: List[str] = Field(default_factory=list)
+    course_modules: List[str] = Field(default_factory=list)
+    num_questions: int = Field(default=6, ge=4, le=10)
+
+
+class AiExamSubmitIn(BaseModel):
+    candidate_name: str = Field(default="", max_length=160)
+    candidate_email: str = Field(default="", max_length=180)
+    profile_id: Optional[str] = Field(default=None, max_length=32)
+    answers: Dict[str, int] = Field(default_factory=dict)
+    verify_origin: Optional[str] = Field(default=None, max_length=240)

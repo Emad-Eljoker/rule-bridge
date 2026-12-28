@@ -490,3 +490,19 @@ class TeamMember(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class GeneratedExam(Base):
+    """اختبارات فنية واقعية مُولّدة ديناميكيًا بالذكاء الاصطناعي (Gemini AI) لكل وظيفة أو كورس."""
+
+    __tablename__ = "generated_exams"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    job_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    company_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    source_type: Mapped[str] = mapped_column(String(24), default="job", nullable=False)
+    skills_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    questions_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    ai_powered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by_profile_id: Mapped[Optional[str]] = mapped_column(String(32), index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)

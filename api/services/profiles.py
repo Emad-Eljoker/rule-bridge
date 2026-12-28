@@ -448,10 +448,14 @@ def _dedupe_skills(raw_skills: List[str]) -> List[str]:
     return [canonical_map[k] for k in order]
 
 
-def _clean_tool_label(raw: str) -> str:
-    """ينظف اسم الأداة من صيغ المنهج الدراسي مثل (أو Angular)."""
+def _clean_tool_label(raw: str, lang: str = "ar") -> str:
+    """ينظف اسم الأداة من صيغ المنهج الدراسي، وعند الإنجليزية يزيل أي شروحات عربية بين أقواس."""
     val = re.sub(r"\([^)]*أو[^)]*\)", "", str(raw or "")).strip()
-    val = re.sub(r"\s{2,}", " ", val).strip("،, -/")
+    if lang == "en":
+        # إزالة الأقواس التي تحتوي نصوصًا عربية مثل (الأكثر طلبًا في مصر) أو الشروحات العربية اللاحقة
+        val = re.sub(r"\([^)]*[\u0600-\u06FF][^)]*\)", "", val)
+        val = re.sub(r"[\u0600-\u06FF][\u0600-\u06FF\s،؛ـ]*", "", val)
+    val = re.sub(r"\s{2,}", " ", val).strip("،, -/+")
     return val
 
 
@@ -627,14 +631,14 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
     career_id = (job.career_id if job else payload.career_id) or "frontend"
     career = get_career(career_id)
     if not career:
-        raise HTTPException(status_code=404, detail="المسار الوظيفي المطلوب غير موجود")
+        career = get_career("frontend")
 
     lang = getattr(payload, "language", "en") or "en"
     if lang not in ("en", "ar"):
         lang = "en"
-    template = getattr(payload, "template", "executive") or "executive"
-    if template not in ("executive", "harvard", "modern_split"):
-        template = "executive"
+    template = getattr(payload, "template", "basic_ats") or "basic_ats"
+    if template not in ("basic_ats", "executive", "harvard", "modern_split"):
+        template = "basic_ats"
     enhance_ai = bool(getattr(payload, "enhance_with_ai", False))
     verify_origin = (getattr(payload, "verify_origin", "") or "https://rule-bridge.vercel.app").rstrip("/")
 
@@ -663,18 +667,29 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
     raw_skills = list(payload.skills or (json.loads(prof.skills_json or "[]") if prof else []))
     user_skill_labels = [SKILL_MAP.get(s, s) for s in raw_skills]
 
-    target_title = job.title if job else career["title"]
-    target_en = (job.title_en if job and job.title_en else career["title_en"]) or target_title
+    custom_title = (getattr(payload, "custom_job_title", "") or "").strip()
+    target_title = custom_title or (job.title if job else career["title"])
+    has_latin_custom = bool(re.search(r"[A-Za-z]{2,}", custom_title))
+    target_en = (
+        custom_title
+        if (custom_title and (has_latin_custom or lang == "ar"))
+        else ((job.title_en if job and job.title_en else career["title_en"]) or target_title)
+    )
     required_keywords: List[str] = []
     for l in career["languages"]:
-        required_keywords.append(_clean_tool_label(l["name"]))
+        cleaned_l = _clean_tool_label(l["name"], lang=lang)
+        if cleaned_l:
+            required_keywords.append(cleaned_l)
     for t in career["frameworks_tools"][:5]:
-        cleaned_t = _clean_tool_label(t)
+        cleaned_t = _clean_tool_label(t, lang=lang)
         if cleaned_t:
             required_keywords.append(cleaned_t)
     required_keywords = _dedupe_skills(required_keywords)
 
-    final_skills = _dedupe_skills(user_skill_labels + [_clean_tool_label(l["name"]) for l in career["languages"][:4]])
+    final_skills = _dedupe_skills(
+        [_clean_tool_label(s, lang=lang) for s in user_skill_labels if _clean_tool_label(s, lang=lang)]
+        + [_clean_tool_label(l["name"], lang=lang) for l in career["languages"][:4] if _clean_tool_label(l["name"], lang=lang)]
+    )
     user_tokens: Set[str] = set()
     for s in final_skills + raw_skills:
         for tok in re.split(r"[\s/,+&()\\-]+", str(s).lower()):
@@ -720,28 +735,32 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
         stmt = None
 
     if stmt is not None:
-        for att in db.scalars(stmt.limit(4)).all():
+        for att in db.scalars(stmt.limit(6)).all():
             verify_url = (
                 f"{verify_origin}/#/verify/{att.cert_code}"
                 if verify_origin.endswith((":8501", ":8510"))
                 else f"{verify_origin}/verify/{att.cert_code}"
             )
+            exam_role = att.job_title or att.career_title
             certs.append(
                 {
                     "cert_code": att.cert_code,
                     "title": (
-                        f"Verified Skill Assessment — {target_en if att.career_id == career['id'] else att.career_title}"
+                        f"Verified Skill Assessment — {exam_role}"
                         if lang == "en"
-                        else f"شهادة اجتياز موثّقة — {att.career_title}"
+                        else f"شهادة اجتياز موثّقة — {exam_role}"
                     ),
+                    "role": exam_role,
                     "percentage": att.percentage,
+                    "score": att.score,
+                    "total_questions": att.total_questions,
                     "issued_at": att.created_at.date().isoformat(),
                     "verify_url": verify_url,
                     "qr_svg": _mini_qr_svg(verify_url),
                 }
             )
 
-    tool_skills = _dedupe_skills([_clean_tool_label(t) for t in career["frameworks_tools"][:5] if _clean_tool_label(t)])
+    tool_skills = _dedupe_skills([_clean_tool_label(t, lang=lang) for t in career["frameworks_tools"][:5] if _clean_tool_label(t, lang=lang)])
 
     tmpl = _CAREER_CV_TEMPLATES.get(career["id"])
     soft_skills = (

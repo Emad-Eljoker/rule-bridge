@@ -41,6 +41,7 @@ from .db import get_db
 from .models import JobApplication, JobPosting, UserProfile
 from .services import admin as admin_service
 from .services import ai_engine as ai_service
+from .services import ai_studio as ai_studio_service
 from .services import analysis as analysis_service
 from .services import applications as applications_service
 from .services import audit as audit_service
@@ -54,6 +55,7 @@ from .services import exams as exams_service
 from .services import guide as guide_service
 from .services import impact as impact_service
 from .services import jobs as jobs_service
+from .services import live_jobs as live_jobs_service
 from .services import notifications as notifications_service
 from .services import profiles as profiles_service
 from .services import rules as rules_service
@@ -704,6 +706,125 @@ def delete_job_custom_question(
     db: Session = Depends(get_db),
 ):
     return enterprise_service.delete_custom_question(db, job_id, q_id, recruiter_user=recruiter)
+
+
+@router.post(
+    "/jobs/live-search",
+    tags=["الوظائف والتدريبات"],
+    summary="بحث حي حقيقي وموثّق في الوظائف المنشورة فعليًا (شركات مصر + 4 منصات عالمية) مع بدائل Gemini AI عند عدم التوفر",
+)
+def live_verified_job_search(
+    payload: schemas.LiveJobSearchIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    res = live_jobs_service.smart_live_job_search(
+        db,
+        query=payload.query,
+        remote_only=payload.remote_only,
+        include_external=payload.include_external,
+        current_user=current_user,
+    )
+    _log_user_action(
+        db,
+        current_user,
+        action="job_live_search",
+        entity_type="job",
+        entity_id="live-search",
+        summary=f"بحث حي موثّق عن وظيفة «{payload.query[:70]}»: {res.get('total_count', 0)} إعلان فعلي",
+        details={"query": payload.query, "total_count": res.get("total_count", 0), "found_exact": res.get("found_exact")},
+    )
+    return res
+
+
+@router.post(
+    "/ai/course-roadmap",
+    tags=["الكورسات والتعلم"],
+    summary="توليد خارطة كورس تأهيلي + قائمة تشغيل يوتيوب مرتّبة (Playlist) عبر Gemini AI لأي وظيفة",
+)
+def ai_course_roadmap(
+    payload: schemas.AiCourseRoadmapIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    res = ai_studio_service.generate_ai_course_playlist(
+        job_title=payload.job_title,
+        required_skills=payload.required_skills,
+        level=payload.level,
+        fetch_live_youtube=payload.fetch_live_youtube,
+    )
+    _log_user_action(
+        db,
+        current_user,
+        action="ai_course_generated",
+        entity_type="course",
+        entity_id=res.get("playlist_id", "PL"),
+        summary=f"إعداد خارطة كورس + Playlist بالـ AI لوظيفة: {payload.job_title[:70]}",
+        details={"modules": res.get("modules_count", 0), "ai_powered": res.get("ai_powered", False)},
+    )
+    return res
+
+
+@router.post(
+    "/ai/generate-exam",
+    tags=["الاختبارات والشهادات"],
+    summary="توليد اختبار فني واقعي جديد بالـ AI وفق متطلبات الوظيفة أو وحدات الكورس التأهيلي",
+)
+def ai_generate_exam(
+    payload: schemas.AiExamGenerateIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    return ai_studio_service.generate_ai_role_exam(
+        db,
+        job_title=payload.job_title,
+        company_name=payload.company_name,
+        required_skills=payload.required_skills,
+        course_modules=payload.course_modules,
+        num_questions=payload.num_questions,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/ai/exams/{exam_id}/submit",
+    tags=["الاختبارات والشهادات"],
+    summary="تصحيح اختبار الـ AI المولّد وإصدار شهادة QR رسمية قابلة للدمج التلقائي في Basic ATS CV",
+)
+def ai_submit_exam(
+    exam_id: str,
+    payload: schemas.AiExamSubmitIn,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    return ai_studio_service.submit_generated_ai_exam(
+        db,
+        exam_id=exam_id,
+        payload=payload,
+        current_user=current_user,
+    )
+
+
+@router.get(
+    "/recruiter/talents",
+    tags=["بوابة الشركات B2B"],
+    summary="اكتشاف مواهب جاهزة للعمل (ملفات قوية + شهادات QR + روابط LinkedIn وGitHub)",
+)
+def discover_recruiter_talents(
+    q: str = Query(default=""),
+    skill: str = Query(default=""),
+    verified_only: bool = Query(default=False),
+    limit: int = Query(default=25, ge=1, le=60),
+    recruiter: UserProfile = Depends(require_recruiter),
+    db: Session = Depends(get_db),
+):
+    return enterprise_service.discover_talents(
+        db,
+        q=q,
+        skill=skill,
+        verified_only=verified_only,
+        limit=limit,
+    )
 
 
 @router.get("/recruiter/candidates", tags=["بوابة الشركات B2B"], summary="ترتيب المرشحين آليًا بدرجة الملاءمة الكلية (المهارات + اختبار QR + مسوغات التعيين)")

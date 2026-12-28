@@ -18,8 +18,54 @@
   const SKILL_DONE_KEY = "rulebridge_skill_progress";
   const DOC_CHECKS_KEY = "rulebridge_doc_checks";
   const AI_CHAT_STORAGE_KEY = "rulebridge_ai_chat_v41";
+  const WORKSPACE_STATE_KEY = "rulebridge_workspace_v50";
   const A11Y_FONT_KEY = "rulebridge_a11y_font";
   const A11Y_CONTRAST_KEY = "rulebridge_a11y_contrast";
+
+  // مخزن SWR السريع في الذاكرة للطلبات المتكررة (90 ثانية TTL) لتصفح فوري دون إعادة تحميل
+  const rbApiCache = new Map();
+  let rbProgressTimer = null;
+
+  function loadWorkspaceState() {
+    const defaults = {
+      seekerIntent: "jobs",
+      lastJobQuery: "",
+      lastRemoteOnly: false,
+      lastLiveSearch: null,
+      lastCourseQuery: "",
+      lastCourseLevel: "beginner",
+      lastCoursePlaylist: null,
+      activeCourseModIdx: 0,
+      activeCourseVidIdx: 0,
+      activeAiExam: null,
+      recruiterIntent: "applicants",
+      lastTalentQuery: "",
+      lastTalentVerifiedOnly: false,
+      lastTalentRes: null,
+      liveJobsIndex: {},
+    };
+    try {
+      const raw = sessionStorage.getItem(WORKSPACE_STATE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      return Object.assign(defaults, parsed && typeof parsed === "object" ? parsed : {});
+    } catch (e) {
+      return defaults;
+    }
+  }
+
+  function saveWorkspaceState() {
+    try {
+      const snap = Object.assign({}, state.ws);
+      // نحتفظ فقط بأحدث 20 وظيفة في الفهرس لتقليل حجم التخزين
+      const idxMap = {};
+      if (snap.lastLiveSearch && Array.isArray(snap.lastLiveSearch.jobs)) {
+        snap.lastLiveSearch.jobs.slice(0, 20).forEach((j) => { idxMap[j.id] = j; });
+      }
+      snap.liveJobsIndex = idxMap;
+      sessionStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify(snap));
+    } catch (e) {}
+  }
 
   const DEMO_SEEKER = { email: "seeker@rulebridge.eg", password: "Seeker@123" };
   const DEMO_RECRUITER = { email: "hr@paymob-demo.eg", password: "Recruiter@123" };
@@ -83,6 +129,9 @@
     aiBusy: false,
     aiCardsCache: {},
     aiLastAutoQuery: "",
+    ws: loadWorkspaceState(),
+    dashboardData: null,
+    recruiterCandsCache: null,
   };
 
   // ---------------------------------------------------------------- أيقونات SVG نظيفة
@@ -206,6 +255,118 @@
     setTimeout(() => node.remove(), 4200);
   }
 
+  // ---- شريط التحميل المتوهّج الأزرق بوميض احترافي (Glowing Blue Shimmer Progress Popout) ----
+
+  function showProgressPopout(title, subtext, pct) {
+    const root = $("#rb-progress-root");
+    if (!root) return;
+    const p = Math.max(8, Math.min(100, Number(pct || 22)));
+    let box = $("#rb-progress-popout");
+    if (!box) {
+      root.innerHTML = `
+        <div class="rb-progress-popout" id="rb-progress-popout" role="status">
+          <div class="rb-progress-head">
+            <span class="rb-progress-beacon" aria-hidden="true"></span>
+            <span class="rb-progress-title" id="rb-prog-title"></span>
+            <span class="rb-progress-pct" id="rb-prog-pct"></span>
+          </div>
+          <div class="rb-progress-sub" id="rb-prog-sub"></div>
+          <div class="rb-glow-track">
+            <div class="rb-glow-fill" id="rb-prog-fill" style="width:${p}%"></div>
+          </div>
+        </div>`;
+      box = $("#rb-progress-popout");
+    }
+    const tEl = $("#rb-prog-title");
+    const sEl = $("#rb-prog-sub");
+    const pEl = $("#rb-prog-pct");
+    const fEl = $("#rb-prog-fill");
+    if (tEl) tEl.textContent = title || "جارٍ المعالجة بالذكاء الاصطناعي…";
+    if (sEl) sEl.textContent = subtext || "";
+    if (pEl) pEl.textContent = Math.round(p) + "%";
+    if (fEl) fEl.style.width = p + "%";
+  }
+
+  function startProgressSequence(stages) {
+    stopProgressTimer();
+    const list = Array.isArray(stages) && stages.length ? stages : [
+      { title: "جارٍ التحليل بالذكاء الاصطناعي…", sub: "يرجى الانتظار لحظات", pct: 28 },
+    ];
+    let idx = 0;
+    showProgressPopout(list[0].title, list[0].sub, list[0].pct);
+    rbProgressTimer = setInterval(() => {
+      idx += 1;
+      if (idx < list.length) {
+        showProgressPopout(list[idx].title, list[idx].sub, list[idx].pct);
+      } else {
+        const last = list[list.length - 1];
+        showProgressPopout(last.title, last.sub, Math.min(94, (last.pct || 85) + 2));
+      }
+    }, 1150);
+  }
+
+  function stopProgressTimer() {
+    if (rbProgressTimer) {
+      clearInterval(rbProgressTimer);
+      rbProgressTimer = null;
+    }
+  }
+
+  function hideProgressPopout(doneTitle) {
+    stopProgressTimer();
+    const root = $("#rb-progress-root");
+    if (!root) return;
+    if (doneTitle && $("#rb-progress-popout")) {
+      showProgressPopout(doneTitle, "اكتملت العملية بنجاح", 100);
+      setTimeout(() => {
+        if (root) root.innerHTML = "";
+      }, 360);
+    } else {
+      root.innerHTML = "";
+    }
+  }
+
+  // ---- مكونات التحميل الجزئي (Partial Shimmer Skeletons) ----
+
+  function renderSkeletonCards(count, colsClass) {
+    const n = count || 4;
+    const cls = colsClass || "jobs-grid";
+    let cards = "";
+    for (let i = 0; i < n; i += 1) {
+      cards += `
+        <div class="rb-skel-card" aria-hidden="true">
+          <div style="display:flex;gap:12px;align-items:center">
+            <div class="rb-skel" style="width:42px;height:42px;border-radius:12px;flex:0 0 42px"></div>
+            <div style="flex:1;display:grid;gap:7px">
+              <div class="rb-skel rb-skel-line lg"></div>
+              <div class="rb-skel rb-skel-line sm"></div>
+            </div>
+          </div>
+          <div class="rb-skel-pills">
+            <div class="rb-skel rb-skel-pill"></div>
+            <div class="rb-skel rb-skel-pill"></div>
+          </div>
+          <div class="rb-skel rb-skel-line md"></div>
+          <div class="rb-skel rb-skel-line" style="width:72%"></div>
+        </div>`;
+    }
+    return `<div class="${cls}">${cards}</div>`;
+  }
+
+  function renderPageSkeleton() {
+    return `
+      <div class="rb-skel-card" style="margin-bottom:18px;padding:26px" aria-hidden="true">
+        <div class="rb-skel rb-skel-line sm" style="height:14px"></div>
+        <div class="rb-skel rb-skel-line lg" style="height:26px;width:54%"></div>
+        <div class="rb-skel rb-skel-line md"></div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:8px">
+          <div class="rb-skel" style="height:72px;border-radius:14px"></div>
+          <div class="rb-skel" style="height:72px;border-radius:14px"></div>
+        </div>
+      </div>
+      ${renderSkeletonCards(4, "jobs-grid")}`;
+  }
+
   function fmtDate(iso) {
     if (!iso) return "";
     const d = new Date(iso);
@@ -304,6 +465,7 @@
 
   async function api(path, options) {
     const opts = Object.assign({ headers: {} }, options || {});
+    const method = String(opts.method || "GET").toUpperCase();
     opts.headers = Object.assign({}, opts.headers);
     if (state.token && !opts.skipAuth) {
       opts.headers["Authorization"] = "Bearer " + state.token;
@@ -344,12 +506,32 @@
       err.status = res.status;
       throw err;
     }
+    if (method !== "GET" && method !== "HEAD") {
+      rbApiCache.clear();
+    }
     return data;
+  }
+
+  async function apiCached(path, ttlMs) {
+    const ttl = Number(ttlMs || 90000);
+    const scope = (state.profile && state.profile.id) || (state.token ? state.token.slice(0, 12) : "anon");
+    const key = scope + "::" + path;
+    const hit = rbApiCache.get(key);
+    const now = Date.now();
+    if (hit && (now - hit.ts) < ttl) {
+      return hit.data;
+    }
+    const fresh = await api(path);
+    rbApiCache.set(key, { ts: now, data: fresh });
+    return fresh;
   }
 
   // ---------------------------------------------------------------- إدارة المصادقة والإشعارات
 
   function setAuthSession(token, user) {
+    rbApiCache.clear();
+    state.dashboardData = null;
+    state.recruiterCandsCache = null;
     state.token = token || "";
     state.profile = user || null;
     state.unreadNotifications = (user && Number(user.unread_notifications || 0)) || 0;
@@ -361,6 +543,11 @@
   }
 
   function clearAuthSession() {
+    rbApiCache.clear();
+    state.dashboardData = null;
+    state.recruiterCandsCache = null;
+    try { sessionStorage.removeItem(WORKSPACE_STATE_KEY); } catch (e) {}
+    state.ws = loadWorkspaceState();
     state.token = "";
     state.profile = null;
     state.unreadNotifications = 0;
@@ -2175,79 +2362,1127 @@
     });
   }
 
+  // =========================================================================
+  // RULE BRIDGE v5.0 — المحرك الذكي الموحّد (Guided Progressive Workspace)
+  // =========================================================================
+
+  function renderVerifiedLiveJobCard(j) {
+    const isExt = Boolean(j.is_external);
+    const sourceCls = isExt ? "ext" : "local";
+    const skills = (j.skills || []).slice(0, 5);
+    return `
+      <article class="live-job-card" data-live-job-id="${esc(j.id)}">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="flex:1 1 220px;min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+              <span class="live-source-pill ${sourceCls}">
+                ${svgIcon(isExt ? "globe" : "shield-check", 12)}
+                <span>${esc(j.source_label || (isExt ? j.source : "موثّقة على RULE BRIDGE"))}</span>
+              </span>
+              ${j.work_mode_label ? `<span class="chip">${esc(j.work_mode_label)}</span>` : ""}
+              ${j.already_applied ? `<span class="chip ok">${svgIcon("check-circle", 12)} تم التقديم</span>` : ""}
+            </div>
+            <h3 style="margin:0;font-size:1.05rem;font-weight:700;color:var(--ink);line-height:1.38">${esc(j.title)}</h3>
+            <div class="small muted" style="font-weight:600;margin-top:3px">
+              ${esc(j.company_name)} · ${esc(j.location || "عن بُعد / مصر")}
+            </div>
+          </div>
+          ${j.salary_range ? `<span class="chip ok" style="font-weight:700">${esc(j.salary_range)}</span>` : ""}
+        </div>
+
+        ${j.description ? `<p class="job-card-desc" style="margin:0">${esc(j.description)}</p>` : ""}
+
+        ${skills.length ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${skills.map((sk) => `<span class="chip">${esc(sk)}</span>`).join("")}
+          </div>` : ""}
+
+        <div class="live-job-actions">
+          <button type="button" class="btn sm" data-action="live-direct-apply" data-job-id="${esc(j.id)}">
+            ${svgIcon("external-link", 14)} <span>تقديم مباشر</span>
+          </button>
+          <button type="button" class="btn ok sm" data-action="live-start-ai-exam" data-job-id="${esc(j.id)}">
+            ${svgIcon("award", 14)} <span>اختبار بالـ AI</span>
+          </button>
+          <button type="button" class="btn soft sm" data-action="live-open-ai-course" data-job-id="${esc(j.id)}">
+            ${svgIcon("play-circle", 14)} <span>كورس التأهيل</span>
+          </button>
+        </div>
+      </article>`;
+  }
+
+  function renderSeekerJobsStageHtml() {
+    const ws = state.ws;
+    const res = ws.lastLiveSearch;
+    const quickRoles = ["Frontend Developer", "Backend Python", "Data Analyst", "Flutter Developer", "محاسب مالي", "UI/UX Designer", "QA Engineer"];
+
+    let resultsHtml = "";
+    if (!res) {
+      resultsHtml = `
+        <div class="card" style="background:var(--surface-2);border-style:dashed;text-align:center;padding:30px 20px">
+          <span class="ico-badge" style="width:52px;height:52px;margin:0 auto 10px">${svgIcon("search", 24)}</span>
+          <b style="display:block;font-size:1.05rem;margin-bottom:6px">اكتب اسم الوظيفة التي تبحث عنها الآن</b>
+          <p class="small muted" style="max-width:560px;margin:0 auto 14px">
+            سيقوم محرك الذكاء الاصطناعي بفحص الإعلانات الحقيقية المنشورة فعليًا على RULE BRIDGE (شركات مصر) و4 منصات توظيف عالمية حية — بدون أي روابط عشوائية.
+          </p>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center">
+            ${quickRoles.map((r) => `
+              <button type="button" class="btn xs soft" data-action="pick-alt-job-query" data-query="${esc(r)}">
+                ${svgIcon("search", 12)} ${esc(r)}
+              </button>`).join("")}
+          </div>
+        </div>`;
+    } else if (res.found_exact && (res.jobs || []).length) {
+      const insight = res.analysis && res.analysis.market_insight_ar;
+      resultsHtml = `
+        <div class="card" style="padding:14px 18px;margin-bottom:16px;background:linear-gradient(135deg,#f8fbff,#f0fdfa);border-color:#bfdbfe">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="chip ok">${svgIcon("check-circle", 13)} <span class="num">${res.total_count}</span> إعلان حقيقي منشور لـ «${esc(res.query)}»</span>
+              ${res.local_count ? `<span class="chip info">${res.local_count} في شركات مصر</span>` : ""}
+              ${res.external_count ? `<span class="chip teal">${res.external_count} على منصات عالمية حية</span>` : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="btn xs soft" data-action="launch-ai-course-for-query" data-query="${esc(res.query)}">
+                ${svgIcon("play-circle", 13)} أعدّ لي كورس تأهيلي لهذا المجال
+              </button>
+              <button type="button" class="btn xs ok" data-action="launch-ai-exam-for-query" data-query="${esc(res.query)}">
+                ${svgIcon("award", 13)} اختبرني الآن بالـ AI
+              </button>
+            </div>
+          </div>
+          ${insight ? `<div class="small muted" style="margin-top:8px">${svgIcon("sparkles", 13)} ${esc(insight)}</div>` : ""}
+          <div class="small muted" style="margin-top:6px;font-size:0.74rem">
+            المصادر التي تم فحصها حيًا: ${(res.sources_checked || []).map(esc).join(" · ")}
+          </div>
+        </div>
+
+        <div class="jobs-grid">
+          ${res.jobs.map(renderVerifiedLiveJobCard).join("")}
+        </div>`;
+    } else {
+      const alts = res.alternatives || [];
+      resultsHtml = `
+        <section class="card" style="border:1.5px solid #fde68a;background:#fffdf5">
+          <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px">
+            <span class="ico-badge warn">${svgIcon("alert-triangle", 20)}</span>
+            <div>
+              <h3 style="margin:0 0 4px;font-size:1.08rem;color:var(--ink)">لا توجد إعلانات نشطة مطابقة حاليًا لـ «${esc(res.query)}»</h3>
+              <p class="small muted" style="margin:0;line-height:1.65">${esc(res.no_results_message || "لم نجد إعلانًا فعليًا منشورًا لهذا التخصص الآن — لا نعرض روابط عشوائية غير حقيقية.")}</p>
+            </div>
+          </div>
+
+          <div style="font-weight:700;font-size:0.93rem;color:var(--ink);display:flex;align-items:center;gap:6px">
+            ${svgIcon("sparkles", 16)}
+            <span>هل تحب أن أجلب لك فرصًا حقيقية في أحد هذه المجالات البديلة القريبة؟</span>
+          </div>
+
+          <div class="alt-fields-grid">
+            ${alts.map((alt) => `
+              <button type="button" class="alt-field-btn" data-action="pick-alt-job-query" data-query="${esc(alt.query || alt.title_en)}">
+                <span class="chip info">${svgIcon("target", 12)} مجال بديل مقترح بالـ AI</span>
+                <b style="font-size:0.95rem;color:var(--ink)">${esc(alt.title_ar || alt.title_en)}</b>
+                <span class="small muted" style="line-height:1.5">${esc(alt.reason_ar || "")}</span>
+                <span style="margin-top:auto;font-size:0.8rem;font-weight:700;color:var(--primary)">ابحث في هذا المجال ←</span>
+              </button>`).join("")}
+          </div>
+
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #fde68a;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="small muted">أو ابدأ بتجهيز نفسك لهذا المجال الآن:</span>
+            <button type="button" class="btn xs teal" data-action="launch-ai-course-for-query" data-query="${esc(res.query)}">
+              ${svgIcon("play-circle", 13)} إنشاء كورس تأهيلي بالـ AI لـ «${esc(res.query)}»
+            </button>
+            <button type="button" class="btn xs ok" data-action="launch-ai-exam-for-query" data-query="${esc(res.query)}">
+              ${svgIcon("award", 13)} إجراء اختبار بالـ AI لـ «${esc(res.query)}»
+            </button>
+          </div>
+        </section>`;
+    }
+
+    return `
+      <section class="focused-stage-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <h2 style="margin:0;font-size:1.15rem;font-weight:700;display:flex;align-items:center;gap:8px">
+              ${svgIcon("briefcase", 19)} <span>ابحث عن وظيفة منشورة فعليًا الآن</span>
+            </h2>
+            <div class="small muted">يعرض فقط الوظائف المفتوحة حاليًا مع 3 خيارات فورية: تقديم مباشر، اختبار AI، أو كورس تأهيلي.</div>
+          </div>
+          ${res ? `<button type="button" class="btn xs ghost" data-action="clear-live-search">بحث جديد</button>` : ""}
+        </div>
+
+        <form id="live-job-search-form">
+          <div class="focused-search-row">
+            <input id="live-job-query-input" type="search" required value="${esc(ws.lastJobQuery || "")}"
+                   placeholder="اكتب المسمى الوظيفي المطلوب… مثل: Frontend Developer، محاسب، Flutter، Data Analyst، QA" />
+            <button class="btn" type="submit" id="btn-live-job-submit">
+              ${svgIcon("search", 17)} <span>بحث حي وموثّق بالـ AI</span>
+            </button>
+          </div>
+          <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <label class="switch-row" style="font-size:0.84rem">
+              <input type="checkbox" id="live-job-remote-only" ${ws.lastRemoteOnly ? "checked" : ""} />
+              <span>وظائف أونلاين (عن بُعد / Remote) فقط</span>
+            </label>
+            <a class="small" href="#/jobs" style="font-weight:600">تصفح دليل الوظائف والتدريبات المصرية الكامل ←</a>
+          </div>
+        </form>
+      </section>
+
+      <div id="live-jobs-results-root">${resultsHtml}</div>`;
+  }
+
+  function renderSeekerCourseStageHtml() {
+    const ws = state.ws;
+    const pl = ws.lastCoursePlaylist;
+    const quickCourses = ["Frontend Developer", "Full Stack Developer", "Flutter Mobile", "Data Analyst", "UI/UX Designer", "Cybersecurity", "Digital Marketing"];
+
+    let bodyHtml = "";
+    if (!pl || !(pl.modules || []).length) {
+      bodyHtml = `
+        <div class="card" style="background:var(--surface-2);border-style:dashed;text-align:center;padding:30px 20px">
+          <span class="ico-badge teal" style="width:52px;height:52px;margin:0 auto 10px">${svgIcon("play-circle", 24)}</span>
+          <b style="display:block;font-size:1.05rem;margin-bottom:6px">ابنِ كورس تأهيلي كامل (Roadmap + Playlist) بالـ AI</b>
+          <p class="small muted" style="max-width:580px;margin:0 auto 14px">
+            اكتب الوظيفة التي تستهدفها ليقوم الذكاء الاصطناعي ببناء خارطة طريق مرتّبة وتجميع أفضل فيديوهات الشرح في قائمة تشغيل جاهزة للمشاهدة داخل المنصة، يتبعها اختبار AI معتمد!
+          </p>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center">
+            ${quickCourses.map((c) => `
+              <button type="button" class="btn xs soft" data-action="launch-ai-course-for-query" data-query="${esc(c)}">
+                ${svgIcon("play-circle", 12)} ${esc(c)}
+              </button>`).join("")}
+          </div>
+        </div>`;
+    } else {
+      const mods = pl.modules;
+      const activeModIdx = Math.max(0, Math.min(mods.length - 1, Number(ws.activeCourseModIdx || 0)));
+      const curMod = mods[activeModIdx];
+      const modVids = curMod.videos || [];
+      const activeVidIdx = Math.max(0, Math.min(Math.max(0, modVids.length - 1), Number(ws.activeCourseVidIdx || 0)));
+      const curVid = modVids[activeVidIdx] || null;
+      const doneSet = new Set(getDoneSkills(pl.playlist_id));
+      const doneCnt = mods.filter((m) => doneSet.has(m.key)).length;
+      const pct = Math.round((doneCnt / mods.length) * 100);
+      const embedSrc = curVid ? safeUrl(curVid.embed_url) : "";
+      const watchUrl = curVid ? safeUrl(curVid.watch_url) : "";
+
+      const playlistItemsHtml = mods.map((m, idx) => {
+        const isDone = doneSet.has(m.key);
+        const isAct = idx === activeModIdx;
+        return `
+          <button type="button" class="ai-pl-item ${isAct ? "active" : ""} ${isDone ? "done" : ""}"
+                  data-action="ai-pl-select-mod" data-mod-idx="${idx}">
+            <span class="skill-step-num" style="${isAct ? "background:var(--primary);color:#fff" : (isDone ? "background:var(--ok);color:#fff" : "")}">
+              ${isDone ? svgIcon("check", 13) : m.order}
+            </span>
+            <div style="flex:1 1 auto;min-width:0">
+              <div style="font-weight:700;font-size:0.89rem;color:var(--ink)">${esc(m.title_ar)}</div>
+              <div class="small muted" style="font-size:0.76rem;line-height:1.45">${esc(m.why_needed_ar)}</div>
+              <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap">
+                <span class="chip info">${svgIcon("clock", 11)} ${m.estimated_hours} ساعات</span>
+                <span class="chip">${svgIcon("play-circle", 11)} ${(m.videos || []).length} فيديو</span>
+                ${isDone ? '<span class="chip ok">مكتمل</span>' : ""}
+              </div>
+            </div>
+          </button>`;
+      }).join("");
+
+      bodyHtml = `
+        <section class="card" style="padding:20px 22px">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+            <div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+                <span class="chip ${pl.ai_powered ? "ok" : "info"}">${svgIcon("sparkles", 12)} ${pl.ai_powered ? "خارطة طريق مولّدة بـ Gemini AI" : "خارطة تأهيل منظّمة"}</span>
+                <span class="chip">${svgIcon("layers", 12)} ${pl.modules_count} مراحل مرتّبة</span>
+                <span class="chip">${svgIcon("clock", 12)} ${pl.total_hours} ساعة (~${pl.estimated_weeks} أسابيع)</span>
+              </div>
+              <h2 style="margin:0;font-size:1.22rem;font-weight:700">${esc(pl.role_title_ar)}</h2>
+              ${pl.overview_ar ? `<p class="small muted" style="margin:4px 0 0">${esc(pl.overview_ar)}</p>` : ""}
+            </div>
+            <button type="button" class="btn ok" data-action="launch-ai-exam-from-course">
+              ${svgIcon("award", 16)} <span>إجراء اختبار التأهيل بالـ AI</span>
+            </button>
+          </div>
+
+          <div style="margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:700;margin-bottom:5px">
+              <span>تقدمك في خطة الكورس: ${doneCnt} من ${mods.length} مراحل</span>
+              <span class="num">${pct}%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${pct === 100 ? "ok" : ""}" style="width:${pct}%"></div>
+            </div>
+          </div>
+
+          <div class="ai-playlist-layout">
+            <!-- مشغّل الفيديو المدمج -->
+            <div class="video-stage">
+              ${embedSrc
+                ? `<div class="video-aspect">
+                     <iframe src="${esc(embedSrc)}" title="${esc(curVid.title)}"
+                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                             allowfullscreen></iframe>
+                   </div>`
+                : '<div class="empty"><b>لا يوجد فيديو مدمج لهذه المرحلة حاليًا</b></div>'}
+              <div class="video-body">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                  <div>
+                    <span class="chip info">المرحلة ${curMod.order} من ${mods.length} · ${esc(curMod.title_ar)}</span>
+                    <h3 style="margin:6px 0 3px;font-size:1rem">${esc(curVid ? curVid.title : curMod.title_ar)}</h3>
+                    <div class="small muted">${esc(curVid ? (curVid.instructor + (curVid.duration ? " · " + curVid.duration : "")) : curMod.why_needed_ar)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn xs ${doneSet.has(curMod.key) ? "ok" : "soft"}" data-action="ai-pl-toggle-done" data-skill-key="${esc(curMod.key)}">
+                      ${svgIcon("check-circle", 13)} ${doneSet.has(curMod.key) ? "أنهيت المرحلة" : "علّم كمكتملة"}
+                    </button>
+                    ${watchUrl ? `<a class="btn xs ghost" href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer">${svgIcon("external-link", 13)} يوتيوب</a>` : ""}
+                  </div>
+                </div>
+
+                ${(curMod.topics || []).length ? `
+                  <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <span class="small muted" style="font-weight:700">ما ستتعلمه هنا:</span>
+                    ${curMod.topics.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}
+                  </div>` : ""}
+
+                ${modVids.length > 1 ? `
+                  <div style="margin-top:12px;display:flex;gap:7px;flex-wrap:wrap">
+                    ${modVids.map((v, vi) => `
+                      <button type="button" class="btn xs ${vi === activeVidIdx ? "" : "ghost"}" data-action="ai-pl-select-vid" data-vid-idx="${vi}">
+                        ${svgIcon("play-circle", 12)} شرح #${vi + 1}: ${esc((v.instructor || "يوتيوب").slice(0, 22))}
+                      </button>`).join("")}
+                  </div>` : ""}
+
+                <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn xs ghost" data-action="ai-pl-step" data-dir="-1" ${activeModIdx === 0 ? "disabled" : ""}>← المرحلة السابقة</button>
+                  <button type="button" class="btn xs soft" data-action="ai-pl-step" data-dir="1" ${activeModIdx >= mods.length - 1 ? "disabled" : ""}>المرحلة التالية →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- قائمة التشغيل المرتّبة (Playlist Sidebar) -->
+            <div>
+              <div class="small muted" style="font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:6px">
+                ${svgIcon("layers", 15)} <span>قائمة التشغيل المرتّبة (Roadmap Playlist)</span>
+              </div>
+              <div class="ai-playlist-sidebar">${playlistItemsHtml}</div>
+            </div>
+          </div>
+
+          <div class="ai-pl-cta-bar">
+            <div>
+              <b style="display:block;font-size:0.98rem;color:var(--ink)">جاهز لاختبار مستواك بعد الكورس؟</b>
+              <span class="small muted">سيولّد الـ AI اختبارًا عمليًا مبنيًا تحديدًا على وحدات هذا الكورس، وبمجرد اجتيازه يمكنك بناء Basic ATS CV تلقائيًا بالنتيجة!</span>
+            </div>
+            <button type="button" class="btn ok" data-action="launch-ai-exam-from-course">
+              ${svgIcon("award", 16)} <span>ابدأ الاختبار المولّد بالـ AI الآن ←</span>
+            </button>
+          </div>
+        </section>`;
+    }
+
+    return `
+      <section class="focused-stage-card">
+        <div style="margin-bottom:12px">
+          <h2 style="margin:0;font-size:1.15rem;font-weight:700;display:flex;align-items:center;gap:8px">
+            ${svgIcon("play-circle", 19)} <span>مسار الكورسات التأهيلية (AI Roadmap &amp; Playlist)</span>
+          </h2>
+          <div class="small muted">اكتب الوظيفة التي تريد التأهيل لها وسيقوم المساعد الذكي بترتيب الكورس في Playlist متسلسلة داخل المنصة.</div>
+        </div>
+        <form id="ai-course-form">
+          <div class="focused-search-row">
+            <input id="ai-course-query-input" type="search" required value="${esc(ws.lastCourseQuery || "")}"
+                   placeholder="اكتب اسم الوظيفة للتأهيل… مثل: Frontend Developer، Data Analyst، محاسب، Flutter" />
+            <select id="ai-course-level" class="ats-select" style="min-height:48px;border-radius:13px;padding:0 14px">
+              <option value="beginner" ${ws.lastCourseLevel === "beginner" ? "selected" : ""}>المستوى: من الصفر</option>
+              <option value="intermediate" ${ws.lastCourseLevel === "intermediate" ? "selected" : ""}>المستوى: متوسط</option>
+              <option value="advanced" ${ws.lastCourseLevel === "advanced" ? "selected" : ""}>المستوى: متقدم</option>
+            </select>
+            <button class="btn teal" type="submit" id="btn-ai-course-submit">
+              ${svgIcon("sparkles", 17)} <span>إعداد الكورس والـ Playlist بالـ AI</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <div id="ai-course-results-root">${bodyHtml}</div>`;
+  }
+
+  function renderSeekerOverviewInner(data) {
+    if (!data || !data.personal) {
+      return renderSkeletonCards(4, "kpi-grid") + '<div style="height:16px"></div>' + renderSkeletonCards(2, "jobs-grid");
+    }
+    const p = data.personal;
+    const ms = data.market_stats || {};
+    const apps = p.applications || [];
+    const savedJobs = p.saved_jobs || [];
+    const certs = p.certificates || [];
+    const obChecklists = p.onboarding_checklists || [];
+    const tipText = p.readiness_score >= 80
+      ? "ملفك قوي ومؤهل — استمر في التقديم وتابع مواعيد المقابلات."
+      : (p.passed_certs_count === 0
+        ? "اجتز اختبار AI واحد لرفع جاهزيتك فورًا وتوثيق ملفك بشهادة QR."
+        : "أكمل مراحل الكورس وحدّث الـ CV بنظام Basic ATS لرفع فرص القبول.");
+
+    return `
+      <section class="dash-command-row">
+        <div class="readiness-card">
+          <div style="font-weight:700;font-size:0.96rem;display:flex;align-items:center;gap:6px">
+            ${svgIcon("trending-up", 17)}<span>مؤشر جاهزية مسارك المهني</span>
+          </div>
+          ${renderReadinessRingSvg(p.readiness_score)}
+          <div class="small muted" style="line-height:1.5">${esc(tipText)}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+            <a class="btn sm soft" href="#/cv?tpl=basic_ats">${svgIcon("file-text", 14)} Basic ATS CV</a>
+            <a class="btn sm ok" href="#/exams">${svgIcon("award", 14)} شهادات QR</a>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">طلبات التوظيف</span><span class="ico-badge sm">${svgIcon("send", 17)}</span></div>
+            <div class="kpi-val">${p.applied_count}</div>
+            <div class="kpi-sub">${p.shortlisted_count} مرشح للمقابلة أو مقبول</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">الوظائف المحفوظة</span><span class="ico-badge sm rose">${svgIcon("heart", 17)}</span></div>
+            <div class="kpi-val">${p.saved_jobs_count}</div>
+            <div class="kpi-sub">في مفضلة حسابك للرجوع السريع</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">مراحل الكورسات المنجزة</span><span class="ico-badge sm teal">${svgIcon("play-circle", 17)}</span></div>
+            <div class="kpi-val">${p.completed_skills_count}</div>
+            <div class="kpi-sub">محفوظة تلقائيًا في حسابك</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">شهادات QR موثّقة</span><span class="ico-badge sm ok">${svgIcon("award", 17)}</span></div>
+            <div class="kpi-val">${p.passed_certs_count}</div>
+            <div class="kpi-sub">تُدرج تلقائيًا في Basic ATS CV</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="seeker-onboarding-section">
+        <div class="card-head">
+          <h2>${svgIcon("landmark", 19)} مسوغات التعيين الرسمية الـ 8 (${obChecklists.length})</h2>
+          <span class="spacer"></span>
+          <a class="btn soft sm" href="#/docs?q=${encodeURIComponent("مسوغات التعيين")}">${svgIcon("landmark", 14)} دليل مسوغات التعيين الكامل</a>
+        </div>
+        ${obChecklists.length
+          ? `<div class="grid" style="gap:14px">${obChecklists.map((chk) => renderOnboardingChecklistHtml(chk, "seeker")).join("")}</div>`
+          : `<div class="empty" style="padding:20px 14px">
+               <b>تظهر هنا قائمة الـ 8 مسوغات تعيين تلقائيًا عند ترشيحك أو قبولك في شركة</b>
+               <div style="margin-top:10px"><a class="btn teal sm" href="#/docs?q=${encodeURIComponent("مسوغات التعيين")}">${svgIcon("landmark", 14)} استعرض دليل الأوراق الرسمية</a></div>
+             </div>`}
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>${svgIcon("briefcase", 19)} تتبع طلبات التوظيف ومواعيد المقابلات (${apps.length})</h2>
+          <span class="spacer"></span>
+          <a class="btn soft sm" href="#/jobs">${svgIcon("search", 14)} كل وظائف مصر</a>
+        </div>
+        ${apps.length
+          ? `<div class="pipeline-list">${apps.map(renderApplicationPipelineCard).join("")}</div>`
+          : '<div class="empty" style="padding:18px"><b>لم تتقدم على وظيفة بعد</b>ابدأ بالبحث في تبويب «أبحث عن وظيفة الآن».</div>'}
+      </section>
+
+      <div class="grid cols-2">
+        <section class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>${svgIcon("qr", 18)} شهادات الـ QR الموثّقة (${certs.length})</h3>
+            <span class="spacer"></span>
+            <a class="btn ghost sm" href="#/exams">كل الاختبارات</a>
+          </div>
+          ${certs.length
+            ? `<div class="grid" style="gap:10px">
+                ${certs.slice(0, 5).map((c) => `
+                  <a class="platform-card" href="#/verify/${encodeURIComponent(c.cert_code)}">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+                      <b>${svgIcon("award", 15)} ${esc(c.job_title)}</b>
+                      <span class="chip ${c.passed ? "ok" : "warn"}">${c.percentage}% ${c.passed ? "ناجح" : "إعادة"}</span>
+                    </div>
+                    <span dir="ltr" style="font-family:monospace">${esc(c.cert_code)} · ${fmtDate(c.issued_at)}</span>
+                  </a>`).join("")}
+              </div>`
+            : '<div class="empty" style="padding:16px"><b>لا توجد شهادات QR بعد</b></div>'}
+        </section>
+
+        <section class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>${svgIcon("heart", 18)} الوظائف المحفوظة (${savedJobs.length})</h3>
+            <span class="spacer"></span>
+            <span class="chip info">${ms.total_jobs || 0} فرصة بالسوق</span>
+          </div>
+          ${savedJobs.length
+            ? `<div class="grid" style="gap:10px">${savedJobs.slice(0, 4).map((j) => `
+                <a class="platform-card" href="#/job/${encodeURIComponent(j.id)}">
+                  <b>${esc(j.title)}</b>
+                  <span class="small muted">${esc(j.company_name)} · ${esc(j.city)}</span>
+                </a>`).join("")}</div>`
+            : '<div class="empty" style="padding:16px"><b>لا توجد وظائف محفوظة بعد</b></div>'}
+        </section>
+      </div>`;
+  }
+
+  function renderTalentCardHtml(t) {
+    const lk = safeUrl(t.linkedin_url);
+    const gh = safeUrl(t.github_url);
+    const pf = safeUrl(t.portfolio_url);
+    const scoreCls = t.talent_score >= 75 ? "high" : (t.talent_score >= 55 ? "mid" : "low");
+    return `
+      <article class="talent-card">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:11px;min-width:0">
+            <span class="company-mark" style="width:44px;height:44px;flex-basis:44px;font-size:0.9rem">${esc(initialsOf(t.full_name))}</span>
+            <div style="min-width:0">
+              <h3 style="margin:0;font-size:1.02rem;font-weight:700">${esc(t.full_name)}</h3>
+              <div class="small muted" style="font-weight:600">${esc(t.headline)}</div>
+            </div>
+          </div>
+          <span class="fit-score-badge ${scoreCls}">جاهزية ${t.talent_score}%</span>
+        </div>
+
+        <div class="job-meta-row">
+          <span>${svgIcon("map-pin", 13)} ${esc(t.city)}</span>
+          <span>${svgIcon("graduation-cap", 13)} ${esc(t.education_label || "")}</span>
+          ${t.courses_completed ? `<span>${svgIcon("play-circle", 13)} ${t.courses_completed} مراحل كورسات</span>` : ""}
+        </div>
+
+        ${(t.skills || []).length ? `
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            ${t.skills.slice(0, 6).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}
+          </div>` : ""}
+
+        ${(t.verified_certs || []).length ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span class="small muted" style="font-weight:700">شهادات QR موثّقة:</span>
+            ${t.verified_certs.map((c) => `
+              <a class="chip ok" href="#/verify/${encodeURIComponent(c.cert_code)}">
+                ${svgIcon("qr", 12)} ${esc(c.job_title)} (${c.percentage}%)
+              </a>`).join("")}
+          </div>` : '<div class="small muted">لم يصدر شهادة QR بعد</div>'}
+
+        <div style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          ${lk ? `<a class="btn xs soft" href="${esc(lk)}" target="_blank" rel="noopener noreferrer">${svgIcon("external-link", 12)} LinkedIn</a>` : ""}
+          ${gh ? `<a class="btn xs soft" href="${esc(gh)}" target="_blank" rel="noopener noreferrer">${svgIcon("globe", 12)} GitHub</a>` : ""}
+          ${pf ? `<a class="btn xs soft" href="${esc(pf)}" target="_blank" rel="noopener noreferrer">${svgIcon("link", 12)} Portfolio</a>` : ""}
+          <button type="button" class="btn xs ghost" style="margin-inline-start:auto" data-action="copy-text" data-copy="${esc(t.email)}">
+            ${svgIcon("mail", 12)} نسخ الإيميل للتواصل
+          </button>
+        </div>
+      </article>`;
+  }
+
+  function renderRecruiterGuidedStageHtml() {
+    const intent = state.ws.recruiterIntent || "applicants";
+    if (intent === "talents") {
+      const ws = state.ws;
+      const tRes = ws.lastTalentRes;
+      const body = !tRes
+        ? renderSkeletonCards(4, "talents-grid")
+        : ((tRes.talents || []).length
+          ? `<div class="talents-grid">${tRes.talents.map(renderTalentCardHtml).join("")}</div>`
+          : '<div class="card"><div class="empty"><b>لا توجد مواهب مطابقة لفلتر البحث الحالي</b>جرّب كلمة بحث أوسع أو ألغِ فلتر الشهادات.</div></div>');
+
+      return `
+        <section class="focused-stage-card">
+          <div style="margin-bottom:12px">
+            <h2 style="margin:0;font-size:1.12rem;font-weight:700;display:flex;align-items:center;gap:8px">
+              ${svgIcon("sparkles", 19)} <span>استكشاف مواهب جاهزة للعمل (Smart Talent Discovery)</span>
+            </h2>
+            <div class="small muted">مواهب نشطة بشهادات QR موثّقة وروابط LinkedIn وGitHub جاهزة للاستقطاب المباشر.</div>
+          </div>
+          <form id="recruiter-talent-form">
+            <div class="focused-search-row">
+              <input id="recruiter-talent-q" type="search" value="${esc(ws.lastTalentQuery || "")}"
+                     placeholder="ابحث بالمهارة أو التخصص… مثل: React، Python، محاسب، Frontend، القاهرة" />
+              <button class="btn teal" type="submit">${svgIcon("search", 16)} تصفية المواهب</button>
+            </div>
+            <label class="switch-row" style="margin-top:10px;font-size:0.84rem">
+              <input type="checkbox" id="recruiter-talent-verified" ${ws.lastTalentVerifiedOnly ? "checked" : ""} />
+              <span>إظهار حاملي شهادات الـ QR الموثّقة فقط</span>
+            </label>
+          </form>
+        </section>
+        <div id="recruiter-talents-body">${body}</div>`;
+    }
+
+    if (intent === "applicants") {
+      const cands = state.recruiterCandsCache;
+      if (!cands) {
+        return `<div id="recruiter-applicants-body">${renderSkeletonCards(3, "grid")}</div>`;
+      }
+      const list = cands.candidates || [];
+      return `
+        <section class="card" id="recruiter-applicants-body">
+          <div class="card-head">
+            <h2>${svgIcon("users", 19)} المرشحون المتقدمون لوظائفك مرتّبون بالذكاء الاصطناعي (${list.length})</h2>
+            <span class="spacer"></span>
+            <button type="button" class="btn xs soft" data-action="export-candidates-csv">${svgIcon("download", 13)} تصدير Excel CSV</button>
+            <a class="btn xs" href="#/recruiter?tab=applicants">إدارة المقابلات والمسوغات ←</a>
+          </div>
+          ${list.length
+            ? `<div class="grid cols-2">
+                ${list.slice(0, 8).map((c) => `
+                  <div class="pipeline-card">
+                    <div class="pipeline-head">
+                      <div>
+                        <b style="font-size:0.98rem">${esc(c.applicant_name)}</b>
+                        <div class="small muted">${esc(c.job_title)} · ${fmtDate(c.created_at)}</div>
+                      </div>
+                      <span class="fit-score-badge ${c.hiring_fit_score >= 75 ? "high" : (c.hiring_fit_score >= 50 ? "mid" : "low")}">ملاءمة ${c.hiring_fit_score}%</span>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                      <span class="chip info">${esc(c.status_label)}</span>
+                      <span class="chip">مهارات ${c.skill_match_percent}%</span>
+                      ${c.best_cert_code ? `<a class="chip ok" href="#/verify/${encodeURIComponent(c.best_cert_code)}">${svgIcon("qr", 12)} QR ${c.best_exam_percent}%</a>` : ""}
+                    </div>
+                    <div style="display:flex;gap:7px;flex-wrap:wrap">
+                      <a class="btn xs soft" href="#/recruiter?tab=applicants&job=${encodeURIComponent(c.job_id)}">تحديد مقابلة / مسوغات ←</a>
+                    </div>
+                  </div>`).join("")}
+              </div>`
+            : '<div class="empty" style="padding:24px"><b>لا يوجد متقدمون لوظائفك حتى الآن</b>جرّب تبويب «استكشاف مواهب قوية» للوصول لمرشحين جاهزين فورًا!</div>'}
+        </section>`;
+    }
+
+    if (intent === "post") {
+      return `
+        <section class="focused-stage-card" style="text-align:center;padding:30px 24px">
+          <span class="ico-badge teal" style="width:56px;height:56px;margin:0 auto 12px">${svgIcon("plus", 26)}</span>
+          <h2 style="margin:0 0 6px;font-size:1.2rem">نشر وظيفة أو تدريب مجاني باسم شركتك</h2>
+          <p class="small muted" style="max-width:520px;margin:0 auto 18px">
+            أضف وظيفة جديدة مع تحديد موقع الشركة على الخريطة، المهارات المطلوبة، وإمكانية إضافة أسئلة اختبار تقنية مخصصة باسم شركتك!
+          </p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            <a class="btn" href="#/recruiter?tab=post">${svgIcon("plus", 16)} فتح نموذج نشر وظيفة / تدريب ←</a>
+            <a class="btn soft" href="#/recruiter?tab=company">${svgIcon("building", 16)} تحديث ملف الشركة الموثّق</a>
+          </div>
+        </section>`;
+    }
+
+    // intent === "overview" (lazy loaded)
+    const data = state.dashboardData;
+    if (!data || !data.recruiter_stats) {
+      return renderSkeletonCards(4, "kpi-grid") + '<div style="height:16px"></div>' + renderSkeletonCards(2, "grid cols-2");
+    }
+    const rs = data.recruiter_stats;
+    const ms = data.market_stats || {};
+    const f = rs.funnel || {};
+    const myJobs = rs.my_jobs || [];
+    const shortlistedTotal = Number(f.shortlisted || 0) + Number(f.accepted || 0);
+    const conv = rs.total_applicants ? Math.round((shortlistedTotal / rs.total_applicants) * 100) : 0;
+    state.recruiterJobsCache = {};
+    myJobs.forEach((j) => { state.recruiterJobsCache[j.id] = j; });
+
+    return `
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top"><span class="kpi-label">وظائفك المنشورة</span><span class="ico-badge sm">${svgIcon("briefcase", 17)}</span></div>
+          <div class="kpi-val">${rs.posted_jobs_count}</div>
+          <div class="kpi-sub">${rs.active_jobs_count} وظيفة نشطة حاليًا</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span class="kpi-label">إجمالي المشاهدات</span><span class="ico-badge sm teal">${svgIcon("eye", 17)}</span></div>
+          <div class="kpi-val">${rs.total_views}</div>
+          <div class="kpi-sub">مشاهدات فعلية لصفحات وظائفك</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span class="kpi-label">إجمالي المتقدمين</span><span class="ico-badge sm purple">${svgIcon("users", 17)}</span></div>
+          <div class="kpi-val">${rs.total_applicants}</div>
+          <div class="kpi-sub">عبر جميع إعلاناتك</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span class="kpi-label">المرشحون والمقبولون</span><span class="ico-badge sm ok">${svgIcon("check-circle", 17)}</span></div>
+          <div class="kpi-val">${shortlistedTotal}</div>
+          <div class="kpi-sub">معدل التحويل للمقابلة ${conv}%</div>
+        </div>
+      </section>
+      <div class="grid cols-2">
+        <section class="card" style="margin-bottom:0">
+          <div class="card-head"><h3>${svgIcon("trending-up", 18)} قمع التوظيف (Recruitment Funnel)</h3></div>
+          ${renderRecruiterFunnelChart(f)}
+        </section>
+        <section class="card" style="margin-bottom:0">
+          <div class="card-head"><h3>${svgIcon("bar-chart", 18)} توزيع السوق المصري</h3></div>
+          ${renderMarketCategoryChart(ms.jobs_by_category, ms.total_jobs)}
+        </section>
+      </div>
+      <div style="height:16px"></div>
+      <section class="card">
+        <div class="card-head">
+          <h2>${svgIcon("building", 19)} وظائفك المنشورة (${myJobs.length})</h2>
+          <span class="spacer"></span>
+          <a class="btn sm" href="#/recruiter?tab=post">${svgIcon("plus", 15)} نشر وظيفة جديدة</a>
+        </div>
+        ${myJobs.length ? `<div class="grid" style="gap:10px">${myJobs.map(renderRecruiterJobRow).join("")}</div>` : '<div class="empty"><b>لم تنشر وظائف بعد</b></div>'}
+      </section>`;
+  }
+
+  function openDirectApplyHelperModal(job) {
+    if (!job) return;
+    if (!job.is_external) {
+      openApplyModal(job.id, job.title);
+      return;
+    }
+    const u = state.profile || {};
+    const coverMsg = `Hello Hiring Team at ${job.company_name},\nI am applying for the ${job.title} role. I have verified skills in ${(job.skills || []).slice(0, 4).join(", ") || job.title} and a verified RULE BRIDGE credential.\nBest regards,\n${u.full_name || "Candidate"}`;
+    const applyHref = safeUrl(job.apply_url);
+    const cvHref = `#/cv?tpl=basic_ats&lang=en&role=${encodeURIComponent(job.title)}`;
+
+    const rows = [
+      { label: "الاسم الكامل (Full Name)", val: u.full_name || "" },
+      { label: "البريد الإلكتروني (Email)", val: u.email || "" },
+      { label: "رقم الهاتف (Phone)", val: u.phone || "" },
+      { label: "LinkedIn", val: u.linkedin_url || "" },
+      { label: "GitHub / Portfolio", val: u.github_url || u.portfolio_url || "" },
+    ].filter((r) => r.val);
+
+    $("#modal-root").innerHTML = `
+      <div class="modal-back" data-modal-backdrop="1">
+        <div class="modal" style="max-width:640px">
+          <div class="modal-head">
+            <h3>${svgIcon("external-link", 19)} <span>تقديم مباشر + مساعد الاستكمال التلقائي ورفع الـ CV</span></h3>
+            <button type="button" class="modal-close-btn" data-action="close-modal" aria-label="إغلاق">${svgIcon("x", 18)}</button>
+          </div>
+          <div class="modal-body">
+            <div style="padding:12px 14px;border-radius:13px;background:#eff6ff;border:1px solid #bfdbfe;margin-bottom:14px">
+              <div style="font-weight:700;font-size:0.98rem;color:var(--ink)">${esc(job.title)}</div>
+              <div class="small muted">${esc(job.company_name)} · ${esc(job.source_label)} · ${esc(job.location || "عن بُعد")}</div>
+            </div>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+              ${applyHref ? `<a class="btn" href="${esc(applyHref)}" target="_blank" rel="noopener noreferrer">${svgIcon("external-link", 16)} فتح رابط التقديم الفعلي للوظيفة ↗</a>` : ""}
+              <a class="btn ok" href="${esc(cvHref)}" data-action="close-modal-nav">${svgIcon("file-text", 16)} تجهيز ورفع Basic ATS CV</a>
+            </div>
+
+            <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px;display:flex;align-items:center;gap:6px">
+              ${svgIcon("sparkles", 15)} <span>بياناتك الجاهزة للاستكمال التلقائي (اضغط نسخ للصق السريع في استمارة التقديم):</span>
+            </div>
+            <div class="autofill-grid">
+              ${rows.map((r) => `
+                <div class="autofill-row">
+                  <div><b>${esc(r.label)}</b><span dir="auto">${esc(r.val)}</span></div>
+                  <button type="button" class="btn xs soft" data-action="copy-text" data-copy="${esc(r.val)}">${svgIcon("copy", 12)} نسخ</button>
+                </div>`).join("")}
+              <div class="autofill-row" style="align-items:flex-start">
+                <div style="flex:1"><b>رسالة تقديم مقترحة بالذكاء الاصطناعي (Cover Note)</b><span dir="ltr" style="display:block;white-space:pre-line;font-size:0.8rem">${esc(coverMsg)}</span></div>
+                <button type="button" class="btn xs soft" data-action="copy-text" data-copy="${esc(coverMsg)}">${svgIcon("copy", 12)} نسخ</button>
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn ghost sm" data-action="close-modal">إغلاق</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  async function runLiveVerifiedJobSearch(query, remoteOnly) {
+    const q = (query || "").trim();
+    if (!q) {
+      toast("اكتب المسمى الوظيفي المطلوب أولًا", "err");
+      return;
+    }
+    state.ws.seekerIntent = "jobs";
+    state.ws.lastJobQuery = q;
+    state.ws.lastRemoteOnly = Boolean(remoteOnly);
+    saveWorkspaceState();
+
+    const resultsRoot = $("#live-jobs-results-root");
+    if (resultsRoot) {
+      resultsRoot.innerHTML = renderSkeletonCards(4, "jobs-grid");
+    }
+
+    startProgressSequence([
+      { title: "جارٍ تحليل الوظيفة عبر Gemini AI…", sub: "فهم المسمى الوظيفي «" + q + "» واستخراج المهارات المطلوبة", pct: 26 },
+      { title: "جارٍ البحث الحي في المنصات الموثّقة…", sub: "فحص شركات مصر + Remotive + Jobicy + Himalayas + Arbeitnow بالتوازي", pct: 62 },
+      { title: "جارٍ التحقق من الإعلانات المنشورة فعليًا…", sub: "استبعاد الروابط العشوائية وتجهيز أزرار التقديم والاختبار والكورس", pct: 86 },
+    ]);
+
+    try {
+      const res = await api("/api/jobs/live-search", {
+        method: "POST",
+        body: { query: q, remote_only: Boolean(remoteOnly), include_external: true },
+      });
+      state.ws.lastLiveSearch = res;
+      state.ws.liveJobsIndex = {};
+      (res.jobs || []).forEach((j) => { state.ws.liveJobsIndex[j.id] = j; });
+      saveWorkspaceState();
+      hideProgressPopout(res.found_exact ? ("تم العثور على " + res.total_count + " إعلان حقيقي!") : "اكتمل الفحص الحي للمنصات");
+      refreshSeekerStage();
+    } catch (err) {
+      hideProgressPopout();
+      if (resultsRoot) {
+        resultsRoot.innerHTML = `<div class="card"><div class="empty"><b>تعذر إتمام البحث الحي</b>${esc(err.message)}</div></div>`;
+      }
+      toast(err.message, "err");
+    }
+  }
+
+  async function runAiCourseRoadmap(jobTitle, requiredSkills, level) {
+    const title = (jobTitle || "").trim();
+    if (!title) {
+      toast("اكتب الوظيفة المطلوبة لإعداد الكورس التأهيلي", "err");
+      return;
+    }
+    state.ws.seekerIntent = "courses";
+    state.ws.lastCourseQuery = title;
+    state.ws.lastCourseLevel = level || state.ws.lastCourseLevel || "beginner";
+    saveWorkspaceState();
+
+    if (parseHash().name !== "dashboard") {
+      location.hash = "#/dashboard";
+    } else {
+      refreshSeekerStage();
+    }
+
+    const root = $("#ai-course-results-root");
+    if (root) {
+      root.innerHTML = renderSkeletonCards(3, "grid");
+    }
+
+    startProgressSequence([
+      { title: "جاري إعداد خارطة الكورس التأهيلي بالـ AI…", sub: "تحليل خبرات «" + title + "» وترتيب المراحل من الصفر للاحتراف", pct: 28 },
+      { title: "جاري تجميع قائمة التشغيل (YouTube Playlist)…", sub: "اختيار أقوى شروحات يوتيوب لكل مرحلة لفتحها مباشرة داخل المنصة", pct: 68 },
+      { title: "جاري تجهيز المشغّل وخطة الاختبار…", sub: "تنسيق الـ Roadmap وربطها بمولّد الاختبارات الذكي", pct: 90 },
+    ]);
+
+    try {
+      const pl = await api("/api/ai/course-roadmap", {
+        method: "POST",
+        body: {
+          job_title: title,
+          required_skills: Array.isArray(requiredSkills) ? requiredSkills : [],
+          level: state.ws.lastCourseLevel,
+          fetch_live_youtube: true,
+        },
+      });
+      state.ws.lastCoursePlaylist = pl;
+      state.ws.activeCourseModIdx = 0;
+      state.ws.activeCourseVidIdx = 0;
+      saveWorkspaceState();
+      hideProgressPopout("تم إعداد الكورس وقائمة التشغيل بنجاح!");
+      refreshSeekerStage();
+    } catch (err) {
+      hideProgressPopout();
+      toast(err.message, "err");
+    }
+  }
+
+  async function launchAiGeneratedExam(opts) {
+    const o = opts || {};
+    const title = (o.jobTitle || "").trim();
+    if (!title) return;
+
+    startProgressSequence([
+      { title: "جاري بناء اختبار واقعي للوظيفة بالـ AI…", sub: "صياغة أسئلة عملية بمستوى مقابلات التوظيف لـ «" + title + "»", pct: 32 },
+      { title: "جاري مراجعة المهارات وتأمين نموذج التصحيح…", sub: "حفظ الاختبار على الخادم ليكون موثّقًا بشهادة QR فورية", pct: 78 },
+    ]);
+
+    try {
+      const exam = await api("/api/ai/generate-exam", {
+        method: "POST",
+        body: {
+          job_title: title,
+          company_name: o.companyName || "",
+          required_skills: Array.isArray(o.requiredSkills) ? o.requiredSkills : [],
+          course_modules: Array.isArray(o.courseModules) ? o.courseModules : [],
+          num_questions: 6,
+        },
+      });
+      state.ws.activeAiExam = exam;
+      saveWorkspaceState();
+      hideProgressPopout("الاختبار الذكي جاهز للبدء!");
+      location.hash = "#/ai-exam";
+    } catch (err) {
+      hideProgressPopout();
+      toast(err.message, "err");
+    }
+  }
+
+  function refreshSeekerStage() {
+    const root = $("#seeker-stage-root");
+    if (!root) return;
+    const intent = state.ws.seekerIntent || "jobs";
+    $$("[data-action='set-seeker-intent']").forEach((b) => {
+      b.classList.toggle("active", b.dataset.intent === intent);
+    });
+    if (intent === "jobs") {
+      root.innerHTML = renderSeekerJobsStageHtml();
+    } else if (intent === "courses") {
+      root.innerHTML = renderSeekerCourseStageHtml();
+    } else {
+      root.innerHTML = renderSeekerOverviewInner(state.dashboardData);
+      if (!state.dashboardData) {
+        apiCached("/api/dashboard?verify_origin=" + encodeURIComponent(uiOrigin()), 60000).then((d) => {
+          state.dashboardData = d;
+          if (state.ws.seekerIntent === "overview" && $("#seeker-stage-root")) {
+            $("#seeker-stage-root").innerHTML = renderSeekerOverviewInner(d);
+          }
+        }).catch(() => {});
+      }
+    }
+    bindDashboardDynamicForms();
+  }
+
+  async function loadRecruiterTalentsPanel(q, verifiedOnly) {
+    state.ws.lastTalentQuery = (q || "").trim();
+    state.ws.lastTalentVerifiedOnly = Boolean(verifiedOnly);
+    saveWorkspaceState();
+    const body = $("#recruiter-talents-body");
+    if (body) body.innerHTML = renderSkeletonCards(4, "talents-grid");
+    try {
+      const p = new URLSearchParams();
+      if (state.ws.lastTalentQuery) p.set("q", state.ws.lastTalentQuery);
+      if (state.ws.lastTalentVerifiedOnly) p.set("verified_only", "true");
+      const res = await apiCached("/api/recruiter/talents?" + p.toString(), 60000);
+      state.ws.lastTalentRes = res;
+      saveWorkspaceState();
+      if ($("#recruiter-talents-body")) {
+        $("#recruiter-talents-body").innerHTML = (res.talents || []).length
+          ? `<div class="talents-grid">${res.talents.map(renderTalentCardHtml).join("")}</div>`
+          : '<div class="card"><div class="empty"><b>لا توجد مواهب مطابقة لفلتر البحث الحالي</b></div></div>';
+      }
+    } catch (err) {
+      if (body) body.innerHTML = `<div class="card"><div class="empty"><b>تعذر تحميل المواهب</b>${esc(err.message)}</div></div>`;
+    }
+  }
+
+  async function refreshRecruiterStage() {
+    const root = $("#recruiter-stage-root");
+    if (!root) return;
+    const intent = state.ws.recruiterIntent || "applicants";
+    $$("[data-action='set-recruiter-intent']").forEach((b) => {
+      b.classList.toggle("active", b.dataset.intent === intent);
+    });
+    root.innerHTML = renderRecruiterGuidedStageHtml();
+    bindDashboardDynamicForms();
+
+    if (intent === "applicants" && !state.recruiterCandsCache) {
+      try {
+        state.recruiterCandsCache = await apiCached("/api/recruiter/candidates", 60000);
+        if (state.ws.recruiterIntent === "applicants" && $("#recruiter-stage-root")) {
+          $("#recruiter-stage-root").innerHTML = renderRecruiterGuidedStageHtml();
+        }
+      } catch (e) {}
+    } else if (intent === "talents" && !state.ws.lastTalentRes) {
+      loadRecruiterTalentsPanel(state.ws.lastTalentQuery, state.ws.lastTalentVerifiedOnly);
+    } else if (intent === "overview" && !state.dashboardData) {
+      try {
+        state.dashboardData = await apiCached("/api/dashboard?verify_origin=" + encodeURIComponent(uiOrigin()), 60000);
+        if (state.ws.recruiterIntent === "overview" && $("#recruiter-stage-root")) {
+          $("#recruiter-stage-root").innerHTML = renderRecruiterGuidedStageHtml();
+        }
+      } catch (e) {}
+    }
+  }
+
+  function bindDashboardDynamicForms() {
+    const liveForm = $("#live-job-search-form");
+    if (liveForm && !liveForm.dataset.bound) {
+      liveForm.dataset.bound = "1";
+      liveForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = ($("#live-job-query-input") && $("#live-job-query-input").value) || "";
+        const rem = Boolean($("#live-job-remote-only") && $("#live-job-remote-only").checked);
+        runLiveVerifiedJobSearch(q, rem);
+      });
+    }
+
+    const courseForm = $("#ai-course-form");
+    if (courseForm && !courseForm.dataset.bound) {
+      courseForm.dataset.bound = "1";
+      courseForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = ($("#ai-course-query-input") && $("#ai-course-query-input").value) || "";
+        const lvl = ($("#ai-course-level") && $("#ai-course-level").value) || "beginner";
+        runAiCourseRoadmap(q, [], lvl);
+      });
+    }
+
+    const talForm = $("#recruiter-talent-form");
+    if (talForm && !talForm.dataset.bound) {
+      talForm.dataset.bound = "1";
+      talForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = ($("#recruiter-talent-q") && $("#recruiter-talent-q").value) || "";
+        const ver = Boolean($("#recruiter-talent-verified") && $("#recruiter-talent-verified").checked);
+        loadRecruiterTalentsPanel(q, ver);
+      });
+      const vChk = $("#recruiter-talent-verified");
+      if (vChk) {
+        vChk.addEventListener("change", () => {
+          const q = ($("#recruiter-talent-q") && $("#recruiter-talent-q").value) || "";
+          loadRecruiterTalentsPanel(q, vChk.checked);
+        });
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- الصفحات
 
   const views = {};
 
-  // ---- 1) لوحة التحكم التنفيذية الذكية حسب الدور (#/dashboard) -------------
+  // ---- 1) المساحة الذكية الموجهة حسب نية المستخدم (#/dashboard) -----------
 
   views.dashboard = async function () {
-    const data = await api("/api/dashboard?verify_origin=" + encodeURIComponent(uiOrigin()));
-    const ms = data.market_stats || {};
-    const mode = data.mode || "guest";
-    const user = data.user || null;
+    const user = state.profile;
+    const role = user ? user.role : "guest";
 
-    if (mode === "job_seeker" && data.personal) {
-      state.unreadNotifications = Number(data.personal.unread_notifications || 0);
-      state.notifications = data.personal.notifications || state.notifications;
-      state.courseProgressMap = data.personal.course_progress || state.courseProgressMap;
-      renderNotifBell();
-    } else if (mode === "recruiter" && data.recruiter_stats) {
-      state.unreadNotifications = Number(data.recruiter_stats.unread_notifications || 0);
-      state.notifications = data.recruiter_stats.notifications || state.notifications;
-      renderNotifBell();
+    // ---- وضع الباحث عن عمل (Intent-First Guided Workspace — 0ms instant paint!) ----
+    if (role === "job_seeker" && user) {
+      const firstName = (user.full_name || "").split(" ")[0];
+      const intent = state.ws.seekerIntent || "jobs";
+
+      // تحديث الإحصائيات والإشعارات في الخلفية بدون حجب الشاشة نهائيًا (Partial Streaming)
+      apiCached("/api/dashboard?verify_origin=" + encodeURIComponent(uiOrigin()), 60000).then((d) => {
+        state.dashboardData = d;
+        if (d && d.personal) {
+          state.unreadNotifications = Number(d.personal.unread_notifications || 0);
+          state.notifications = d.personal.notifications || state.notifications;
+          state.courseProgressMap = d.personal.course_progress || state.courseProgressMap;
+          renderNotifBell();
+          if (state.ws.seekerIntent === "overview" && $("#seeker-stage-root")) {
+            $("#seeker-stage-root").innerHTML = renderSeekerOverviewInner(d);
+          }
+        }
+      }).catch(() => {});
+
+      const initialStage = intent === "jobs"
+        ? renderSeekerJobsStageHtml()
+        : (intent === "courses" ? renderSeekerCourseStageHtml() : renderSeekerOverviewInner(state.dashboardData));
+
+      return `
+        <section class="guided-hero">
+          <div class="guided-hero-top">
+            <div>
+              <div class="hero-kicker">${svgIcon("sparkles", 13)} RULE BRIDGE 5.0 — واجهة التوظيف والتأهيل الذكية</div>
+              <h1>أهلًا ${esc(firstName)} — ما الذي تبحث عنه الآن؟</h1>
+              <p>اختر هدفك بضغطة واحدة لتظهر لك فقط الأدوات والنتائج التي تحتاجها بدون أي تشتيت.</p>
+            </div>
+            <a class="hero-btn-light" href="#/cv?tpl=basic_ats">${svgIcon("file-text", 15)} بناء Basic ATS CV</a>
+          </div>
+
+          <div class="intent-toggle-grid" role="tablist" aria-label="اختر هدفك الآن">
+            <button type="button" class="intent-card-btn ${intent === "jobs" ? "active" : ""}" data-action="set-seeker-intent" data-intent="jobs" role="tab">
+              <span class="intent-card-ico">${svgIcon("briefcase", 22)}</span>
+              <div>
+                <span class="intent-card-title">أبحث عن وظيفة الآن</span>
+                <span class="intent-card-sub">بحث حي بالـ AI في الإعلانات المنشورة فعليًا مع تقديم مباشر أو اختبار أو كورس</span>
+              </div>
+            </button>
+            <button type="button" class="intent-card-btn ${intent === "courses" ? "active" : ""}" data-action="set-seeker-intent" data-intent="courses" role="tab">
+              <span class="intent-card-ico">${svgIcon("play-circle", 22)}</span>
+              <div>
+                <span class="intent-card-title">أبحث عن كورسات للتأهيل للوظيفة</span>
+                <span class="intent-card-sub">خارطة طريق (Roadmap) + قائمة تشغيل يوتيوب مرتّبة بالـ AI ثم اختبار شهادة QR</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="guided-secondary-bar">
+            <button type="button" class="guided-sec-pill ${intent === "overview" ? "active" : ""}" data-action="set-seeker-intent" data-intent="overview">
+              ${svgIcon("layout-dashboard", 14)} <span>ملخص حسابي، طلباتي ومسوغات التعيين</span>
+            </button>
+            <a class="guided-sec-pill" href="#/docs">
+              ${svgIcon("landmark", 14)} <span>دليل الأوراق الرسمية</span>
+            </a>
+            <a class="guided-sec-pill" href="#/ai">
+              ${svgIcon("sparkles", 14)} <span>المستشار الذكي AI</span>
+            </a>
+            <a class="guided-sec-pill" href="#/exams">
+              ${svgIcon("award", 14)} <span>شهاداتي والاختبارات</span>
+            </a>
+          </div>
+        </section>
+
+        <div id="seeker-stage-root">${initialStage}</div>`;
     }
 
-    const quickTags = ["Frontend Dev", "محاسب مالي", "مصمم جرافيك", "Flutter", "HR", "خدمة عملاء", "تدريب مجاني"];
-
-    let heroKicker = "RULE BRIDGE 4.1 — بوابة التوظيف والأوراق الرسمية والمستشار الذكي AI";
-    let heroTitle = "ابحث عن وظيفتك، جهّز أوراقك الرسمية في مصر، واسأل المستشار الذكي AI";
-    let heroSub = "سوق وظائف مصري حقيقي للشركات الموثّقة، مستشار ذكي هجين بالعامية المصرية للأوراق ومسوغات التعيين، كورسات يوتيوب مدمجة، وشهادات QR.";
-    let heroBtns = `
-      <a class="hero-btn-white" href="#/ai">${svgIcon("sparkles", 15)} المستشار الذكي AI</a>
-      <a class="hero-btn-light" href="#/docs">${svgIcon("landmark", 15)} دليل الأوراق الرسمية</a>
-      <a class="hero-btn-light" href="#/auth">${svgIcon("log-in", 15)} دخول / تسجيل</a>
-      <button type="button" class="hero-btn-light" data-action="demo-login" data-demo-role="job_seeker">${svgIcon("user", 15)} تجربة: باحث</button>
-      <button type="button" class="hero-btn-light" data-action="demo-login" data-demo-role="recruiter">${svgIcon("building", 15)} تجربة: شركة</button>`;
-
-    if (mode === "job_seeker" && user) {
-      const firstName = (user.full_name || "").split(" ")[0];
-      heroKicker = "لوحة التحكم الشخصية — باحث عن عمل (RULE BRIDGE 4.1)";
-      heroTitle = "مرحبًا، " + firstName + " — مركز قيادة مسارك المهني وأوراقك الرسمية";
-      heroSub = "تابع جاهزيتك للتوظيف، حالات طلباتك ومواعيد المقابلات، مسوغات التعيين الـ 8، كورساتك المنجزة، واستعن بالمستشار الذكي AI في أي وقت.";
-      heroBtns = `
-        <a class="hero-btn-white" href="#/ai">${svgIcon("sparkles", 15)} المستشار الذكي AI</a>
-        <a class="hero-btn-light" href="#/jobs">${svgIcon("briefcase", 15)} تصفح الوظائف</a>
-        <a class="hero-btn-light" href="#/docs">${svgIcon("landmark", 15)} دليل الأوراق الرسمية</a>
-        <a class="hero-btn-light" href="#/cv">${svgIcon("file-text", 15)} منشئ الـ CV</a>`;
-    } else if (mode === "recruiter" && user) {
+    // ---- وضع مسؤول التوظيف / الأدمن (Recruiter Progressive Disclosure — 0ms instant paint!) ----
+    if ((role === "recruiter" || role === "admin") && user) {
       const firstName = (user.full_name || "").split(" ")[0];
       const isPlatformAdmin = user.role === "admin";
-      heroKicker = isPlatformAdmin
-        ? "صلاحية مدير النظام (Admin) — رؤية شاملة لكل الشركات والوظائف"
-        : ("بوابة الشركات B2B — " + (user.company_name || "حساب شركة"));
-      heroTitle = isPlatformAdmin
-        ? ("مرحبًا، " + firstName + " — لوحة متابعة السوق والوظائف الشاملة")
-        : ("مرحبًا، " + firstName + " — تحليلات التوظيف وترتيب المرشحين ATS");
-      heroSub = isPlatformAdmin
-        ? "يمكنك الانتقال فورًا إلى مركز الإدارة والصلاحيات لمراقبة الحسابات وسجل الأنشطة الحي، أو إدارة جميع الوظائف والمتقدمين."
-        : "رتّب المرشحين تلقائيًا بدرجة الملاءمة، أضف أسئلة اختبار مخصصة لشركتك، اعتمد مسوغات التعيين الـ 8، وصدّر التقارير لـ Excel.";
-      heroBtns = `
-        ${isPlatformAdmin ? `<a class="hero-btn-white" href="#/admin">${svgIcon("shield", 15)} مركز الإدارة والصلاحيات</a>` : ""}
-        <a class="${isPlatformAdmin ? "hero-btn-light" : "hero-btn-white"}" href="#/recruiter?tab=applicants">${svgIcon("users", 15)} المرشحون المرتّبون (ATS)</a>
-        <a class="hero-btn-light" href="#/ai">${svgIcon("sparkles", 15)} المستشار الذكي AI</a>
-        <a class="hero-btn-light" href="#/recruiter?tab=post">${svgIcon("plus", 15)} نشر وظيفة / تدريب</a>`;
+      const rIntent = state.ws.recruiterIntent || "applicants";
+
+      // تحميل جزئي في الخلفية بدون تجميد الشاشة
+      setTimeout(() => {
+        if (parseHash().name === "dashboard") {
+          if (rIntent === "applicants" && !state.recruiterCandsCache) refreshRecruiterStage();
+          else if (rIntent === "talents" && !state.ws.lastTalentRes) loadRecruiterTalentsPanel(state.ws.lastTalentQuery, state.ws.lastTalentVerifiedOnly);
+          else if (rIntent === "overview" && !state.dashboardData) refreshRecruiterStage();
+        }
+      }, 0);
+
+      return `
+        <section class="guided-hero">
+          <div class="guided-hero-top">
+            <div>
+              <div class="hero-kicker">${svgIcon("building", 13)} ${isPlatformAdmin ? "صلاحية مدير النظام — رؤية شاملة" : ("بوابة التوظيف الذكية — " + esc(user.company_name || "حساب شركة"))}</div>
+              <h1>أهلًا ${esc(firstName)} — ماذا تريد أن تستعرض الآن؟</h1>
+              <p>اختر القسم المطلوب فقط ليتم تحميله فورًا دون ازدحام الشاشة.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${isPlatformAdmin ? `<a class="hero-btn-white" href="#/admin">${svgIcon("shield", 15)} مركز الإدارة والصلاحيات</a>` : ""}
+              <a class="hero-btn-light" href="#/recruiter">${svgIcon("sliders", 15)} بوابة الشركات الكاملة</a>
+            </div>
+          </div>
+
+          <div class="intent-toggle-grid cols-4" role="tablist">
+            <button type="button" class="intent-card-btn ${rIntent === "applicants" ? "active" : ""}" data-action="set-recruiter-intent" data-intent="applicants">
+              <span class="intent-card-ico">${svgIcon("users", 20)}</span>
+              <div>
+                <span class="intent-card-title">المرشحون المتقدمون</span>
+                <span class="intent-card-sub">ترتيب آلي ATS + شهادات QR</span>
+              </div>
+            </button>
+            <button type="button" class="intent-card-btn ${rIntent === "talents" ? "active" : ""}" data-action="set-recruiter-intent" data-intent="talents">
+              <span class="intent-card-ico">${svgIcon("sparkles", 20)}</span>
+              <div>
+                <span class="intent-card-title">استكشاف مواهب قوية</span>
+                <span class="intent-card-sub">ملفات LinkedIn وGitHub وQR</span>
+              </div>
+            </button>
+            <button type="button" class="intent-card-btn ${rIntent === "post" ? "active" : ""}" data-action="set-recruiter-intent" data-intent="post">
+              <span class="intent-card-ico">${svgIcon("plus", 20)}</span>
+              <div>
+                <span class="intent-card-title">نشر وظيفة / تدريب</span>
+                <span class="intent-card-sub">مع أسئلة اختبار مخصصة</span>
+              </div>
+            </button>
+            <button type="button" class="intent-card-btn ${rIntent === "overview" ? "active" : ""}" data-action="set-recruiter-intent" data-intent="overview">
+              <span class="intent-card-ico">${svgIcon("bar-chart", 20)}</span>
+              <div>
+                <span class="intent-card-title">إحصائيات ووظائفي</span>
+                <span class="intent-card-sub">قمع التوظيف والمشاهدات</span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <div id="recruiter-stage-root">${renderRecruiterGuidedStageHtml()}</div>`;
     }
 
+    // ---- وضع الزائر (guest) عند تعطيل بوابة الدخول ----
+    const data = await apiCached("/api/dashboard?verify_origin=" + encodeURIComponent(uiOrigin()), 60000);
+    const ms = data.market_stats || {};
+    const quickTags = ["Frontend Dev", "محاسب مالي", "مصمم جرافيك", "Flutter", "HR", "خدمة عملاء", "تدريب مجاني"];
     const heroHtml = `
       <section class="hero-box">
         <div class="hero-top-row">
           <div>
-            <div class="hero-kicker">${svgIcon("sparkles", 13)} ${esc(heroKicker)}</div>
-            <h1>${esc(heroTitle)}</h1>
-            <p>${esc(heroSub)}</p>
+            <div class="hero-kicker">${svgIcon("sparkles", 13)} RULE BRIDGE 5.0 — بوابة التوظيف الذكي والأوراق الرسمية والمستشار الذكي AI</div>
+            <h1>ابحث عن وظيفتك، جهّز أوراقك الرسمية في مصر، واسأل المستشار الذكي AI</h1>
+            <p>سوق وظائف مصري حقيقي للشركات الموثّقة، مستشار ذكي هجين بالعامية المصرية للأوراق ومسوغات التعيين، كورسات يوتيوب مدمجة، وشهادات QR.</p>
           </div>
-          <div class="hero-actions">${heroBtns}</div>
+          <div class="hero-actions">
+            <a class="hero-btn-white" href="#/ai">${svgIcon("sparkles", 15)} المستشار الذكي AI</a>
+            <a class="hero-btn-light" href="#/docs">${svgIcon("landmark", 15)} دليل الأوراق الرسمية</a>
+            <a class="hero-btn-light" href="#/auth">${svgIcon("log-in", 15)} دخول / تسجيل</a>
+            <button type="button" class="hero-btn-light" data-action="demo-login" data-demo-role="job_seeker">${svgIcon("user", 15)} تجربة: باحث</button>
+            <button type="button" class="hero-btn-light" data-action="demo-login" data-demo-role="recruiter">${svgIcon("building", 15)} تجربة: شركة</button>
+          </div>
         </div>
         <form class="hero-search" id="dash-search-form">
           <input id="dash-search-input" type="search"
@@ -2259,287 +3494,6 @@
           ${quickTags.map((t) => `<a class="quick-tag" href="#/jobs?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}
         </div>
       </section>`;
-
-    // ---- وضع باحث عن عمل (job_seeker) ----
-    if (mode === "job_seeker" && data.personal) {
-      const p = data.personal;
-      const apps = p.applications || [];
-      const savedJobs = p.saved_jobs || [];
-      const certs = p.certificates || [];
-      const recs = p.recommended_jobs || [];
-      const obChecklists = p.onboarding_checklists || [];
-
-      const tipText = p.readiness_score >= 80
-        ? "ملفك قوي ومؤهل — استمر في التقديم وتابع مواعيد المقابلات."
-        : (p.passed_certs_count === 0
-          ? "اجتز اختبار QR واحد لرفع جاهزيتك فورًا وتوثيق ملفك أمام الشركات."
-          : "أكمل مهاراتك في استوديو الكورسات وحدّث الـ CV لرفع نسبة القبول.");
-
-      return `
-        ${heroHtml}
-
-        ${renderEcoQuickStrip(ms)}
-
-        <section class="dash-command-row">
-          <div class="readiness-card">
-            <div style="font-weight:700;font-size:0.96rem;display:flex;align-items:center;gap:6px">
-              ${svgIcon("trending-up", 17)}<span>مؤشر جاهزية مسارك المهني</span>
-            </div>
-            ${renderReadinessRingSvg(p.readiness_score)}
-            <div class="small muted" style="line-height:1.5">${esc(tipText)}</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-              <a class="btn sm soft" href="#/learn">${svgIcon("play-circle", 14)} الكورسات</a>
-              <a class="btn sm ok" href="#/exams">${svgIcon("award", 14)} اختبار QR</a>
-            </div>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">طلبات التوظيف</span>
-                <span class="ico-badge sm">${svgIcon("send", 17)}</span>
-              </div>
-              <div class="kpi-val">${p.applied_count}</div>
-              <div class="kpi-sub">${p.shortlisted_count} مرشح للمقابلة أو مقبول</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">الوظائف المحفوظة</span>
-                <span class="ico-badge sm rose">${svgIcon("heart", 17)}</span>
-              </div>
-              <div class="kpi-val">${p.saved_jobs_count}</div>
-              <div class="kpi-sub">في مفضلة حسابك للرجوع السريع</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">مهارات مكتملة</span>
-                <span class="ico-badge sm teal">${svgIcon("play-circle", 17)}</span>
-              </div>
-              <div class="kpi-val">${p.completed_skills_count}</div>
-              <div class="kpi-sub">محفوظة في قاعدة بيانات حسابك</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">شهادات QR موثّقة</span>
-                <span class="ico-badge sm ok">${svgIcon("award", 17)}</span>
-              </div>
-              <div class="kpi-val">${p.passed_certs_count}</div>
-              <div class="kpi-sub">تُرفق تلقائيًا عند التقديم والـ CV</div>
-            </div>
-          </div>
-        </section>
-
-        <!-- تجهيز مسوغات التعيين الرسمية للشركات -->
-        <section class="card" id="seeker-onboarding-section">
-          <div class="card-head">
-            <h2>${svgIcon("landmark", 19)} تجهيز مسوغات التعيين الرسمية للشركات (${obChecklists.length})</h2>
-            <span class="spacer"></span>
-            <a class="btn soft sm" href="#/docs?q=${encodeURIComponent("مسوغات التعيين")}">${svgIcon("landmark", 14)} دليل مسوغات التعيين الكامل</a>
-          </div>
-          ${obChecklists.length
-            ? `<div class="grid" style="gap:14px">${obChecklists.map((chk) => renderOnboardingChecklistHtml(chk, "seeker")).join("")}</div>`
-            : `<div class="empty" style="padding:22px 14px">
-                 <b>تظهر هنا قائمة الـ 8 مسوغات تعيين رسمية تلقائيًا عند ترشيحك أو قبولك في أي شركة</b>
-                 يمكنك من الآن تجهيز أوراقك مسبقًا عبر دليل الأوراق الرسمية (كعب عمل، فيش وتشبيه، برنت تأمينات، ورق الجيش، نموذج 111).
-                 <div style="margin-top:12px"><a class="btn teal sm" href="#/docs?q=${encodeURIComponent("مسوغات التعيين")}">${svgIcon("landmark", 14)} استعرض مسوغات التعيين الـ 8</a></div>
-               </div>`}
-        </section>
-
-        <!-- مسار تتبع طلبات التوظيف -->
-        <section class="card">
-          <div class="card-head">
-            <h2>${svgIcon("briefcase", 19)} تتبع طلبات التوظيف ومواعيد المقابلات (${apps.length})</h2>
-            <span class="spacer"></span>
-            <a class="btn soft sm" href="#/jobs">${svgIcon("search", 14)} تصفح وظائف جديدة</a>
-          </div>
-          ${apps.length
-            ? `<div class="pipeline-list">${apps.map(renderApplicationPipelineCard).join("")}</div>`
-            : `<div class="empty">
-                 <b>لم تتقدم على أي وظيفة بعد</b>
-                 ابدأ بتصفح الوظائف المرشحة لك أدناه واضغط «تقديم سريع» ليظهر مسار متابعة طلبك ومواعيد المقابلات هنا فورًا.
-                 <div style="margin-top:12px"><a class="btn sm" href="#/jobs">استكشاف الوظائف المتاحة</a></div>
-               </div>`}
-        </section>
-
-        <!-- توزيع السوق + شهادات QR -->
-        <div class="grid cols-2">
-          <section class="card" style="margin-bottom:0">
-            <div class="card-head">
-              <h3>${svgIcon("bar-chart", 18)} توزيع السوق المصري حسب التخصص</h3>
-              <span class="spacer"></span>
-              <span class="chip info">${ms.total_jobs || 0} فرصة</span>
-            </div>
-            ${renderMarketCategoryChart(ms.jobs_by_category, ms.total_jobs)}
-          </section>
-
-          <section class="card" style="margin-bottom:0">
-            <div class="card-head">
-              <h3>${svgIcon("qr", 18)} شهادات الـ QR التي حصلت عليها (${certs.length})</h3>
-              <span class="spacer"></span>
-              <a class="btn ghost sm" href="#/exams">بدء اختبار جديد</a>
-            </div>
-            ${certs.length
-              ? `<div class="grid" style="gap:10px">
-                  ${certs.slice(0, 5).map((c) => `
-                    <a class="platform-card" href="#/verify/${encodeURIComponent(c.cert_code)}">
-                      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-                        <b>${svgIcon("award", 15)} ${esc(c.job_title)}</b>
-                        <span class="chip ${c.passed ? "ok" : "warn"}">${c.percentage}% ${c.passed ? "ناجح" : "إعادة"}</span>
-                      </div>
-                      <span dir="ltr" style="font-family:monospace">${esc(c.cert_code)} · ${fmtDate(c.issued_at)}</span>
-                      <span class="p-cta">${svgIcon("qr", 13)} فتح التقرير ورمز الـ QR</span>
-                    </a>`).join("")}
-                </div>`
-              : `<div class="empty">
-                   <b>لا توجد شهادات QR بعد</b>
-                   اجتز اختبار مهارات وظيفتك في 10 دقائق لتحصل على شهادة برمز QR تزيد ثقة مسؤولي التوظيف.
-                   <div style="margin-top:12px"><a class="btn ok sm" href="#/exams">فتح الاختبارات الفنية</a></div>
-                 </div>`}
-          </section>
-        </div>
-
-        <div style="height:18px"></div>
-
-        <!-- الوظائف المحفوظة -->
-        <section class="card">
-          <div class="card-head">
-            <h2>${svgIcon("heart", 19)} الوظائف المحفوظة في مفضلتك (${savedJobs.length})</h2>
-            <span class="spacer"></span>
-            <a class="btn ghost sm" href="#/jobs">استعراض كل الوظائف</a>
-          </div>
-          ${savedJobs.length
-            ? `<div class="jobs-grid">${savedJobs.map(renderJobCard).join("")}</div>`
-            : '<div class="empty"><b>لا توجد وظائف محفوظة حاليًا</b>اضغط على أيقونة القلب في أي بطاقة وظيفة لحفظها والرجوع لها لاحقًا.</div>'}
-        </section>
-
-        <!-- ترشيحات ذكية -->
-        <section class="card">
-          <div class="card-head">
-            <h2>${svgIcon("target", 19)} وظائف مرشّحة لك بناءً على مهاراتك</h2>
-            <span class="spacer"></span>
-            <a class="btn soft sm" href="#/profile">تحديث مهاراتي</a>
-          </div>
-          <div class="jobs-grid">${recs.map(renderJobCard).join("")}</div>
-        </section>`;
-    }
-
-    // ---- وضع مسؤول التوظيف (recruiter) ----
-    if (mode === "recruiter" && data.recruiter_stats) {
-      const rs = data.recruiter_stats;
-      const f = rs.funnel || {};
-      const myJobs = rs.my_jobs || [];
-      const recentApps = rs.recent_applicants || [];
-      const shortlistedTotal = Number(f.shortlisted || 0) + Number(f.accepted || 0);
-      const conv = rs.total_applicants ? Math.round((shortlistedTotal / rs.total_applicants) * 100) : 0;
-
-      state.recruiterJobsCache = {};
-      myJobs.forEach((j) => { state.recruiterJobsCache[j.id] = j; });
-
-      return `
-        ${heroHtml}
-
-        <section class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">وظائفك المنشورة</span>
-              <span class="ico-badge sm">${svgIcon("briefcase", 17)}</span>
-            </div>
-            <div class="kpi-val">${rs.posted_jobs_count}</div>
-            <div class="kpi-sub">${rs.active_jobs_count} وظيفة نشطة حاليًا</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">إجمالي المشاهدات</span>
-              <span class="ico-badge sm teal">${svgIcon("eye", 17)}</span>
-            </div>
-            <div class="kpi-val">${rs.total_views}</div>
-            <div class="kpi-sub">مشاهدات فعلية لصفحات وظائفك</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">إجمالي المتقدمين</span>
-              <span class="ico-badge sm purple">${svgIcon("users", 17)}</span>
-            </div>
-            <div class="kpi-val">${rs.total_applicants}</div>
-            <div class="kpi-sub">عبر جميع إعلاناتك</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-top">
-              <span class="kpi-label">المرشحون والمقبولون</span>
-              <span class="ico-badge sm ok">${svgIcon("check-circle", 17)}</span>
-            </div>
-            <div class="kpi-val">${shortlistedTotal}</div>
-            <div class="kpi-sub">معدل التحويل للمقابلة ${conv}%</div>
-          </div>
-        </section>
-
-        <div class="grid cols-2">
-          <section class="card" style="margin-bottom:0">
-            <div class="card-head">
-              <h3>${svgIcon("trending-up", 18)} قمع التوظيف (Recruitment Funnel)</h3>
-              <span class="spacer"></span>
-              <span class="chip info">${rs.total_applicants} طلب</span>
-            </div>
-            ${renderRecruiterFunnelChart(f)}
-          </section>
-
-          <section class="card" style="margin-bottom:0">
-            <div class="card-head">
-              <h3>${svgIcon("bar-chart", 18)} توزيع السوق المصري حسب التخصص</h3>
-              <span class="spacer"></span>
-              <span class="chip">${ms.total_jobs || 0} فرصة</span>
-            </div>
-            ${renderMarketCategoryChart(ms.jobs_by_category, ms.total_jobs)}
-          </section>
-        </div>
-
-        <div style="height:18px"></div>
-
-        <!-- إدارة سريعة لوظائف مسؤول التوظيف -->
-        <section class="card">
-          <div class="card-head">
-            <h2>${svgIcon("building", 19)} وظائفك المنشورة (${myJobs.length})</h2>
-            <span class="spacer"></span>
-            <a class="btn sm" href="#/recruiter?tab=post">${svgIcon("plus", 15)} نشر وظيفة جديدة</a>
-            <a class="btn ghost sm" href="#/recruiter?tab=overview">لوحة الإدارة الكاملة</a>
-          </div>
-          ${myJobs.length
-            ? `<div class="grid" style="gap:10px">${myJobs.map(renderRecruiterJobRow).join("")}</div>`
-            : `<div class="empty">
-                 <b>لم تنشر وظائف بعد</b>
-                 انشر أول وظيفة أو تدريب مجاني الآن لتظهر فورًا للباحثين والطلاب مع الخريطة والكورسات.
-                 <div style="margin-top:12px"><a class="btn sm" href="#/recruiter?tab=post">نشر أول وظيفة</a></div>
-               </div>`}
-        </section>
-
-        <!-- أحدث المتقدمين -->
-        <section class="card">
-          <div class="card-head">
-            <h2>${svgIcon("users", 19)} أحدث المتقدمين لوظائفك (${recentApps.length})</h2>
-            <span class="spacer"></span>
-            <a class="btn soft sm" href="#/recruiter?tab=applicants">إدارة جميع المتقدمين وتحديد المقابلات</a>
-          </div>
-          ${recentApps.length
-            ? `<div class="grid cols-2">
-                ${recentApps.slice(0, 6).map((a) => `
-                  <div class="pipeline-card">
-                    <div class="pipeline-head">
-                      <div>
-                        <b style="font-size:0.95rem">${esc(a.applicant_name)}</b>
-                        <div class="small muted">${esc(a.job_title)} · ${fmtDate(a.created_at)}</div>
-                      </div>
-                      <span class="chip ${a.status === "accepted" || a.status === "shortlisted" ? "ok" : (a.status === "rejected" ? "danger" : "info")}">${esc(a.status_label)}</span>
-                    </div>
-                    ${a.interview_date ? `<div class="small" style="color:var(--ok);font-weight:700">${svgIcon("calendar", 14)} موعد المقابلة: ${esc(a.interview_date)}</div>` : ""}
-                    ${(a.cert_codes || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap">${a.cert_codes.map((cc) => `<a class="chip ok" href="#/verify/${encodeURIComponent(cc)}">${svgIcon("qr", 12)} ${esc(cc)}</a>`).join("")}</div>` : ""}
-                    <div><a class="btn xs soft" href="#/recruiter?tab=applicants">مراجعة وتحديد مقابلة ←</a></div>
-                  </div>`).join("")}
-              </div>`
-            : '<div class="empty"><b>لا يوجد متقدمون على وظائفك حتى الآن</b></div>'}
-        </section>`;
-    }
-
-    // ---- وضع الزائر (guest) ----
     const go = data.guest_overview || {};
     const featuredJobs = go.featured_jobs || [];
     const featuredTrainings = go.featured_trainings || [];
@@ -5216,6 +6170,82 @@
       <div class="jobs-grid">${cards}</div>`;
   };
 
+  // ---- 6B) صفحة الاختبار الفني المولّد حيًا بالـ AI (#/ai-exam) ------------
+
+  views["ai-exam"] = async function () {
+    const exam = state.ws.activeAiExam;
+    if (!exam || !(exam.questions || []).length) {
+      return `
+        <div class="card" style="text-align:center;padding:34px 20px">
+          <span class="ico-badge" style="width:54px;height:54px;margin:0 auto 12px">${svgIcon("award", 26)}</span>
+          <h2 style="margin:0 0 8px">لم يتم توليد اختبار AI نشط بعد</h2>
+          <p class="small muted" style="max-width:480px;margin:0 auto 16px">
+            ابحث عن أي وظيفة أو أنشئ كورس تأهيلي من الرئيسية ثم اضغط «اختبار بالـ AI» ليتم توليد اختبار واقعي مخصص لك فورًا.
+          </p>
+          <a class="btn" href="#/dashboard">${svgIcon("sparkles", 15)} العودة للبحث الذكي</a>
+        </div>`;
+    }
+
+    const qHtml = exam.questions.map((q, idx) => `
+      <div class="exam-q-card" data-qid="${esc(q.qid)}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <span class="chip info">سؤال ${idx + 1} من ${exam.total_questions}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span class="chip ok">${svgIcon("sparkles", 12)} ${exam.ai_powered ? "مولّد حيًا بـ Gemini AI" : "اختبار عملي موثّق"}</span>
+            <span class="chip">${esc(q.skill_label)}</span>
+          </div>
+        </div>
+        <div style="font-weight:600;font-size:1rem;line-height:1.55">${esc(q.question)}</div>
+        <div class="exam-options">
+          ${(q.options || []).map((opt, oi) => `
+            <label class="exam-opt">
+              <input type="radio" name="aiq_${esc(q.qid)}" value="${oi}" required />
+              <span>${formatOptionHtml(opt)}</span>
+            </label>`).join("")}
+        </div>
+      </div>`).join("");
+
+    return `
+      <div class="page-head">
+        <div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+            <span class="chip ok">${svgIcon("sparkles", 12)} ${exam.source_type === "course" ? "اختبار مبني على محتوى الكورس التأهيلي" : "اختبار مولّد وفق متطلبات الوظيفة"}</span>
+            ${exam.company_name ? `<span class="chip info">${esc(exam.company_name)}</span>` : ""}
+          </div>
+          <h1>${esc(exam.exam_title_ar || ("اختبار الكفاءة المهنية — " + exam.job_title))}</h1>
+          <p>درجة الاجتياز ${exam.passing_score || 60}% · تصحيح فوري موثّق على الخادم -> شهادة QR رسمية + بناء Basic ATS CV تلقائيًا بالنتيجة.</p>
+        </div>
+        <div class="page-actions">
+          <a class="btn ghost sm" href="#/dashboard">← العودة للمساحة الذكية</a>
+        </div>
+      </div>
+
+      <form id="ai-exam-submit-form" data-exam-id="${esc(exam.exam_id)}">
+        <div class="card">
+          <div class="card-head">
+            <h3>${svgIcon("user", 18)} بيانات الشهادة الموثّقة بالـ QR</h3>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="ai-exam-name">الاسم الكامل على الشهادة *</label>
+              <input id="ai-exam-name" required minlength="2" value="${esc(state.profile ? state.profile.full_name : "")}" placeholder="اكتب اسمك الكامل" />
+            </div>
+            <div class="field">
+              <label for="ai-exam-email">البريد الإلكتروني (لربط النتيجة تلقائيًا بالـ CV)</label>
+              <input id="ai-exam-email" type="email" dir="ltr" value="${esc(state.profile ? state.profile.email : "")}" placeholder="name@example.com" />
+            </div>
+          </div>
+        </div>
+
+        ${qHtml}
+
+        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div class="small muted">عند التسليم يتم تصحيح الإجابات وإصدار شهادة QR وتفعيل زر بناء الـ CV بنظام Basic ATS تلقائيًا.</div>
+          <button class="btn ok" type="submit" id="btn-ai-exam-submit">${svgIcon("check-circle", 18)} تسليم اختبار الـ AI وإصدار شهادة QR</button>
+        </div>
+      </form>`;
+  };
+
   // ---- 7) صفحة تقرير الاجتياز والتحقق من الـ QR (#/verify/{code}) ----------
 
   views.verify = async function (route) {
@@ -5266,10 +6296,20 @@
             </button>
           </div>
           <button type="button" class="btn ok" data-action="print-cert-only">${svgIcon("award", 16)} تحميل الشهادة فقط (PDF صفحة واحدة)</button>
-          <button type="button" class="btn" data-action="print-page">${svgIcon("printer", 16)} التقرير الكامل بالأسئلة</button>
-          <button type="button" class="btn soft" data-action="copy-text" data-copy="${esc(cert.verify_url)}">${svgIcon("copy", 16)} نسخ رابط التحقق</button>
-          <a class="btn ghost" href="#/cv?career=${encodeURIComponent(cert.career_id)}">${svgIcon("file-text", 16)} إضافتها في الـ CV</a>
+          <a class="btn" href="#/cv?tpl=basic_ats&lang=en&career=${encodeURIComponent(cert.career_id === "ai_custom" ? "frontend" : cert.career_id)}&role=${encodeURIComponent(cert.job_title)}">${svgIcon("file-text", 16)} بناء Basic ATS CV تلقائيًا بالنتيجة</a>
+          <button type="button" class="btn soft" data-action="print-page">${svgIcon("printer", 16)} التقرير الكامل</button>
+          <button type="button" class="btn ghost" data-action="copy-text" data-copy="${esc(cert.verify_url)}">${svgIcon("copy", 16)} نسخ رابط التحقق</button>
         </div>
+      </div>
+
+      <div class="ai-pl-cta-bar no-print" style="margin-top:0;margin-bottom:16px">
+        <div>
+          <b style="display:block;font-size:0.98rem;color:var(--ink)">الخطوة التالية: بناء سيرتك الذاتية بنظام Basic ATS (بدون مؤثرات)</b>
+          <span class="small muted">تم ربط نتيجة اختبار «${esc(cert.job_title)}» (${cert.percentage}% · ${esc(cert.cert_code)}) بحسابك ليتم إدراجها تلقائيًا داخل الـ CV النصي المتوافق مع أنظمة الفرز العالمية.</span>
+        </div>
+        <a class="btn ok" href="#/cv?tpl=basic_ats&lang=en&career=${encodeURIComponent(cert.career_id === "ai_custom" ? "frontend" : cert.career_id)}&role=${encodeURIComponent(cert.job_title)}">
+          ${svgIcon("file-text", 16)} <span>بناء Basic ATS CV الآن ←</span>
+        </a>
       </div>
 
       <!-- الصفحة الأولى: الشهادة التنفيذية الفاخرة (A4 Luxury Official Certificate) -->
@@ -5432,10 +6472,11 @@
     const expItems = ($("#cv-experience") && $("#cv-experience").value || "").split("\n").map((s) => s.trim()).filter(Boolean);
     const spoken = ($("#cv-languages") && $("#cv-languages").value || "").split(/[،,\n]/).map((s) => s.trim()).filter(Boolean);
     const activeLang = (state.activeCv && state.activeCv.language) || "en";
-    const activeTpl = (state.activeCv && state.activeCv.template) || "executive";
+    const activeTpl = (state.activeCv && state.activeCv.template) || "basic_ats";
     return {
       profile_id: state.profile ? state.profile.id : null,
       career_id: ($("#cv-career") && $("#cv-career").value) || "frontend",
+      custom_job_title: ($("#cv-custom-role") && $("#cv-custom-role").value.trim()) || "",
       language: activeLang,
       template: activeTpl,
       enhance_with_ai: Boolean(enhanceAi),
@@ -5486,15 +6527,17 @@
   views.cv = async function (route) {
     const careers = await ensureCareers();
     const careerId = route.query.career || (careers[0] && careers[0].id) || "frontend";
+    const customRole = (route.query.role || "").trim();
     const jobId = route.query.job || "";
     const initLang = route.query.lang === "ar" ? "ar" : "en";
-    const initTpl = ["executive", "harvard", "modern_split"].includes(route.query.tpl) ? route.query.tpl : "executive";
+    const initTpl = ["basic_ats", "executive", "harvard", "modern_split"].includes(route.query.tpl) ? route.query.tpl : "basic_ats";
 
     const generated = await api("/api/cv/generate", {
       method: "POST",
       body: {
         profile_id: state.profile ? state.profile.id : null,
         career_id: careerId,
+        custom_job_title: customRole,
         job_id: jobId || null,
         language: initLang,
         template: initTpl,
@@ -5513,7 +6556,7 @@
       <div class="page-head no-print">
         <div>
           <h1>استوديو السيرة الذاتية التنفيذي (AI ATS CV Studio)</h1>
-          <p>3 قوالب A4 احترافية للطباعة وPDF، دعم كامل للإنجليزية ATS أو العربية RTL، صياغة ذكية عبر Gemini AI، وإرفاق رمز QR للتحقق من شهاداتك.</p>
+          <p>4 قوالب A4 احترافية (أولها Basic ATS النصي الخالص بدون مؤثرات)، دعم كامل للإنجليزية أو العربية، صياغة ذكية عبر Gemini AI، وإدراج تلقائي لنتائج اختباراتك.</p>
         </div>
         <div class="page-actions">
           <button type="button" class="btn ok" data-action="print-page">${svgIcon("printer", 16)} طباعة / حفظ الـ CV كـ PDF</button>
@@ -5557,6 +6600,9 @@
             <div>
               <div class="cv-ctrl-label">${svgIcon("layout", 14)} قالب التصميم الاحترافي (A4)</div>
               <div class="cv-seg-group">
+                <button type="button" class="cv-seg-btn ${generated.template === "basic_ats" ? "active" : ""}" data-action="cv-set-tpl" data-tpl="basic_ats">
+                  Basic ATS (نصوص فقط — موصى به)
+                </button>
                 <button type="button" class="cv-seg-btn ${generated.template === "executive" ? "active" : ""}" data-action="cv-set-tpl" data-tpl="executive">
                   Executive Navy
                 </button>
@@ -5578,6 +6624,10 @@
               <div class="field full">
                 <label for="cv-career">الوظيفة المستهدفة (تخصيص المهارات والكلمات المفتاحية تلقائيًا)</label>
                 <select id="cv-career">${careerOpts}</select>
+              </div>
+              <div class="field full">
+                <label for="cv-custom-role">مسمى وظيفي مخصص للـ CV (اختياري — يُملأ تلقائيًا بعد اختبار الـ AI)</label>
+                <input id="cv-custom-role" value="${esc(customRole || "")}" placeholder="مثال: Senior Frontend Engineer أو Product Designer" />
               </div>
               <div class="field">
                 <label for="cv-name">الاسم الكامل</label>
@@ -5666,12 +6716,114 @@
     const cv = generated.cv || {};
     const lang = generated.language === "ar" ? "ar" : "en";
     const dir = lang === "ar" ? "rtl" : "ltr";
-    const tpl = ["executive", "harvard", "modern_split"].includes(generated.template) ? generated.template : "executive";
+    const tpl = ["basic_ats", "executive", "harvard", "modern_split"].includes(generated.template) ? generated.template : "basic_ats";
     const certs = cv.verified_certificates || [];
     const sProjects = cv.structured_projects || (cv.projects || []).map((p) => ({ name: lang === "en" ? "Project" : "مشروع", tech: "", bullets: [p] }));
     const sExp = cv.structured_experience || (cv.experience || []).map((e) => ({ role: cv.headline, org: "", period: "", bullets: [e] }));
     const skillGroups = cv.skill_groups || [{ group: lang === "en" ? "Skills" : "المهارات", items: cv.skills || [] }];
     const spoken = cv.languages_spoken || [];
+
+    // ---- القالب الافتراضي #1: Basic ATS (نصوص وعناوين فقط بدون أي مؤثرات بصرية) ----
+    if (tpl === "basic_ats") {
+      const plainContacts = [
+        cv.city,
+        cv.phone,
+        cv.email,
+        cv.linkedin_url ? cvCleanLinkLabel(cv.linkedin_url) : "",
+        cv.github_url ? cvCleanLinkLabel(cv.github_url) : "",
+        cv.portfolio_url ? cvCleanLinkLabel(cv.portfolio_url) : "",
+      ].filter(Boolean);
+
+      const BA = lang === "en" ? {
+        summary: "PROFESSIONAL SUMMARY",
+        skills: "SKILLS",
+        experience: "EXPERIENCE & TRAINING",
+        projects: "PROJECTS",
+        education: "EDUCATION",
+        certs: "VERIFIED TECHNICAL ASSESSMENTS & CERTIFICATIONS",
+        languages: "LANGUAGES",
+      } : {
+        summary: "الملخص المهني",
+        skills: "المهارات",
+        experience: "الخبرات العملية والتدريب",
+        projects: "المشاريع العملية",
+        education: "التعليم",
+        certs: "نتائج الاختبارات المهنية والشهادات الموثّقة",
+        languages: "اللغات",
+      };
+
+      return `
+        <div class="cv-paper tpl-basic_ats" dir="${dir}">
+          <header class="basic-ats-header">
+            <h2 class="basic-ats-name">${esc(cv.full_name)}</h2>
+            <div class="basic-ats-role">${esc(cv.headline)}</div>
+            <div class="basic-ats-contact">${plainContacts.map(esc).join(" | ")}</div>
+          </header>
+
+          ${cv.summary ? `
+            <section class="basic-ats-sec">
+              <h4 class="basic-ats-sec-title">${esc(BA.summary)}</h4>
+              <p class="basic-ats-p">${esc(cv.summary)}</p>
+            </section>` : ""}
+
+          ${certs.length ? `
+            <section class="basic-ats-sec">
+              <h4 class="basic-ats-sec-title">${esc(BA.certs)}</h4>
+              <ul class="basic-ats-list">
+                ${certs.map((c) => `
+                  <li>
+                    <b>${esc(c.title)}</b> — ${lang === "en" ? "Score:" : "النتيجة:"} ${esc(c.percentage)}%${c.score !== undefined && c.total_questions ? ` (${c.score}/${c.total_questions})` : ""} | ID: ${esc(c.cert_code)} | ${esc(c.issued_at || "")}${c.verify_url ? ` | Verify: ${esc(c.verify_url)}` : ""}
+                  </li>`).join("")}
+              </ul>
+            </section>` : ""}
+
+          <section class="basic-ats-sec">
+            <h4 class="basic-ats-sec-title">${esc(BA.skills)}</h4>
+            ${skillGroups.map((g) => (g.items && g.items.length) ? `
+              <p class="basic-ats-p" style="margin-bottom:4px"><b>${esc(g.group)}:</b> ${g.items.map(esc).join(", ")}</p>` : "").join("")}
+          </section>
+
+          ${sExp.length ? `
+            <section class="basic-ats-sec">
+              <h4 class="basic-ats-sec-title">${esc(BA.experience)}</h4>
+              ${sExp.map((e) => `
+                <div class="basic-ats-entry">
+                  <div class="basic-ats-entry-top">
+                    <b>${esc(e.role || "")}${e.org ? " — " + esc(e.org) : ""}</b>
+                    <span>${esc(e.period || "")}</span>
+                  </div>
+                  ${(e.bullets || []).length ? `<ul class="basic-ats-list">${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+                </div>`).join("")}
+            </section>` : ""}
+
+          ${sProjects.length ? `
+            <section class="basic-ats-sec">
+              <h4 class="basic-ats-sec-title">${esc(BA.projects)}</h4>
+              ${sProjects.map((p) => `
+                <div class="basic-ats-entry">
+                  <div class="basic-ats-entry-top">
+                    <b>${esc(p.name || "")}</b>
+                    <span>${esc(p.tech || "")}</span>
+                  </div>
+                  ${(p.bullets || []).length ? `<ul class="basic-ats-list">${p.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+                </div>`).join("")}
+            </section>` : ""}
+
+          <section class="basic-ats-sec">
+            <h4 class="basic-ats-sec-title">${esc(BA.education)}</h4>
+            <div class="basic-ats-entry-top">
+              <b>${esc(cv.education || "")}${cv.education_institution ? " — " + esc(cv.education_institution) : ""}</b>
+              <span>${esc(cv.graduation_year || "")}</span>
+            </div>
+          </section>
+
+          ${spoken.length ? `
+            <section class="basic-ats-sec" style="margin-bottom:0">
+              <h4 class="basic-ats-sec-title">${esc(BA.languages)}</h4>
+              <p class="basic-ats-p">${spoken.map(esc).join(" | ")}</p>
+            </section>` : ""}
+        </div>`;
+    }
 
     const L = lang === "en" ? {
       summary: "Professional Summary",
@@ -6733,7 +7885,7 @@
   function activeTabFor(name) {
     if (name === "job" || name === "trainings" || name === "companies" || name === "company") return "jobs";
     if (name === "docs" || name === "service") return "docs";
-    if (name === "verify") return "exams";
+    if (name === "verify" || name === "ai-exam") return "exams";
     if (name === "ai") return "ai";
     return views[name] ? name : "dashboard";
   }
@@ -6759,7 +7911,11 @@
     if (pop) pop.hidden = true;
 
     const view = $("#view");
-    view.innerHTML = '<div class="loading"><div class="spinner"></div>جارٍ التحميل…</div>';
+    // عرض هيكل تحميل جزئي أنيق (Skeleton) بدلًا من تجميد الصفحة بدائرة فارغة؛ ولو الصفحة فورية (dashboard / ai-exam) ترسم في 0ms
+    const isInstantView = (viewName === "dashboard" && Boolean(state.profile)) || viewName === "ai-exam";
+    if (!isInstantView) {
+      view.innerHTML = renderPageSkeleton();
+    }
     try {
       view.innerHTML = await views[viewName](effectiveRoute);
       bindCurrentView(viewName);
@@ -6783,6 +7939,50 @@
   }
 
   function bindCurrentView() {
+    // ربط نماذج الواجهة الذكية الموجهة v5.0 (البحث الحي + الكورس بالـ AI + استكشاف المواهب)
+    bindDashboardDynamicForms();
+
+    // تسليم الاختبار الفني المولّد بالـ AI (#/ai-exam)
+    const aiExamForm = $("#ai-exam-submit-form");
+    if (aiExamForm) {
+      aiExamForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const examId = aiExamForm.dataset.examId;
+        const exam = state.ws.activeAiExam;
+        if (!examId || !exam) return;
+        const answers = {};
+        (exam.questions || []).forEach((q) => {
+          const checked = $(`input[name="aiq_${q.qid}"]:checked`, aiExamForm);
+          if (checked) answers[q.qid] = Number(checked.value);
+        });
+        const btn = $("#btn-ai-exam-submit");
+        if (btn) btn.disabled = true;
+        startProgressSequence([
+          { title: "جارٍ تصحيح اختبار الـ AI على الخادم…", sub: "حساب الدرجة النهائية وتقييم كل مهارة", pct: 45 },
+          { title: "جارٍ إصدار الشهادة الموثّقة برمز QR…", sub: "ربط النتيجة بحسابك لإدراجها تلقائيًا في Basic ATS CV", pct: 85 },
+        ]);
+        try {
+          const cert = await api(`/api/ai/exams/${encodeURIComponent(examId)}/submit`, {
+            method: "POST",
+            body: {
+              candidate_name: ($("#ai-exam-name") && $("#ai-exam-name").value.trim()) || "",
+              candidate_email: ($("#ai-exam-email") && $("#ai-exam-email").value.trim()) || "",
+              profile_id: state.profile ? state.profile.id : null,
+              answers: answers,
+              verify_origin: uiOrigin(),
+            },
+          });
+          state.dashboardData = null;
+          hideProgressPopout("تم إصدار شهادة الـ QR بنجاح!");
+          toast(cert.passed ? ("مبروك! اجتزت الاختبار بنسبة " + cert.percentage + "%") : ("تم التصحيح (" + cert.percentage + "%)"), cert.passed ? "ok" : "");
+          location.hash = "#/verify/" + encodeURIComponent(cert.cert_code);
+        } catch (err) {
+          hideProgressPopout();
+          if (btn) btn.disabled = false;
+          toast(err.message, "err");
+        }
+      });
+    }
     // محادثة المستشار الذكي AI (#/ai)
     const aiForm = $("#ai-chat-form");
     if (aiForm) {
@@ -7729,19 +8929,20 @@
     if (action === "cv-set-lang") {
       const nextLang = target.dataset.lang === "ar" ? "ar" : "en";
       const curCareer = ($("#cv-career") && $("#cv-career").value) || (state.activeCv && state.activeCv.target_career_id) || "frontend";
-      const curTpl = (state.activeCv && state.activeCv.template) || "executive";
-      location.hash = `#/cv?career=${encodeURIComponent(curCareer)}&lang=${encodeURIComponent(nextLang)}&tpl=${encodeURIComponent(curTpl)}`;
+      const curTpl = (state.activeCv && state.activeCv.template) || "basic_ats";
+      const curRole = ($("#cv-custom-role") && $("#cv-custom-role").value.trim()) || "";
+      location.hash = `#/cv?career=${encodeURIComponent(curCareer)}&lang=${encodeURIComponent(nextLang)}&tpl=${encodeURIComponent(curTpl)}${curRole ? "&role=" + encodeURIComponent(curRole) : ""}`;
       return;
     }
 
     if (action === "cv-set-tpl") {
-      const nextTpl = target.dataset.tpl || "executive";
+      const nextTpl = target.dataset.tpl || "basic_ats";
       if (state.activeCv) {
         state.activeCv.template = nextTpl;
         $$('[data-action="cv-set-tpl"]').forEach((b) => b.classList.toggle("active", b.dataset.tpl === nextTpl));
         const prev = $("#cv-preview-root");
         if (prev) prev.innerHTML = renderCvPaperHtml(state.activeCv);
-        toast("تم تبديل قالب السيرة الذاتية فورًا!", "ok");
+        toast(nextTpl === "basic_ats" ? "تم التبديل لقالب Basic ATS النصي الخالص!" : "تم تبديل قالب السيرة الذاتية فورًا!", "ok");
       }
       return;
     }
@@ -7752,6 +8953,10 @@
         btn.disabled = true;
         btn.innerHTML = `${svgIcon("sparkles", 16)} جارٍ الصياغة الاحترافية عبر Gemini AI…`;
       }
+      startProgressSequence([
+        { title: "جاري صياغة السيرة الذاتية عبر Gemini AI…", sub: "تحسين الملخص التنفيذي والمشاريع وفق معايير ATS", pct: 40 },
+        { title: "جاري دمج نتائج الاختبارات والشهادات…", sub: "تجهيز المعاينة النهائية للطباعة", pct: 85 },
+      ]);
       try {
         const gen = await api("/api/cv/generate", {
           method: "POST",
@@ -7759,6 +8964,7 @@
         });
         state.activeCv = gen;
         syncCvFormFromGenerated(gen);
+        hideProgressPopout("تم تحسين السيرة الذاتية بنجاح!");
         toast(
           gen.ai_enhanced
             ? "تمت إعادة صياغة السيرة الذاتية باحترافية ATS عبر Gemini AI!"
@@ -7766,6 +8972,7 @@
           "ok"
         );
       } catch (err) {
+        hideProgressPopout();
         toast(err.message, "err");
       } finally {
         if (btn) {
@@ -7773,6 +8980,155 @@
           btn.innerHTML = `${svgIcon("sparkles", 16)} صياغة وتحسين احترافي بالذكاء الاصطناعي (Gemini AI)`;
         }
       }
+      return;
+    }
+
+    // ---- أحداث RULE BRIDGE v5.0 (الواجهة الموجهة، البحث الحي، Playlist الكورس، الاختبار الذكي) ----
+
+    if (action === "close-modal-nav") {
+      $("#modal-root").innerHTML = "";
+      return;
+    }
+
+    if (action === "set-seeker-intent") {
+      const nextIntent = target.dataset.intent || "jobs";
+      state.ws.seekerIntent = nextIntent;
+      saveWorkspaceState();
+      refreshSeekerStage();
+      return;
+    }
+
+    if (action === "set-recruiter-intent") {
+      const nextIntent = target.dataset.intent || "applicants";
+      state.ws.recruiterIntent = nextIntent;
+      saveWorkspaceState();
+      refreshRecruiterStage();
+      return;
+    }
+
+    if (action === "clear-live-search") {
+      state.ws.lastJobQuery = "";
+      state.ws.lastLiveSearch = null;
+      state.ws.liveJobsIndex = {};
+      saveWorkspaceState();
+      refreshSeekerStage();
+      return;
+    }
+
+    if (action === "pick-alt-job-query") {
+      const q = (target.dataset.query || "").trim();
+      if (q) {
+        const inp = $("#live-job-query-input");
+        if (inp) inp.value = q;
+        runLiveVerifiedJobSearch(q, state.ws.lastRemoteOnly);
+      }
+      return;
+    }
+
+    if (action === "live-direct-apply") {
+      const jid = target.dataset.jobId;
+      const job = (state.ws.liveJobsIndex && state.ws.liveJobsIndex[jid])
+        || ((state.ws.lastLiveSearch && state.ws.lastLiveSearch.jobs) || []).find((x) => x.id === jid);
+      if (job) openDirectApplyHelperModal(job);
+      return;
+    }
+
+    if (action === "live-start-ai-exam") {
+      const jid = target.dataset.jobId;
+      const job = (state.ws.liveJobsIndex && state.ws.liveJobsIndex[jid])
+        || ((state.ws.lastLiveSearch && state.ws.lastLiveSearch.jobs) || []).find((x) => x.id === jid);
+      if (job) {
+        launchAiGeneratedExam({
+          jobTitle: job.title,
+          companyName: job.company_name || "",
+          requiredSkills: job.skills || [],
+        });
+      }
+      return;
+    }
+
+    if (action === "live-open-ai-course") {
+      const jid = target.dataset.jobId;
+      const job = (state.ws.liveJobsIndex && state.ws.liveJobsIndex[jid])
+        || ((state.ws.lastLiveSearch && state.ws.lastLiveSearch.jobs) || []).find((x) => x.id === jid);
+      if (job) {
+        runAiCourseRoadmap(job.title, job.skills || [], state.ws.lastCourseLevel);
+      }
+      return;
+    }
+
+    if (action === "launch-ai-course-for-query") {
+      const q = (target.dataset.query || "").trim();
+      if (q) runAiCourseRoadmap(q, [], state.ws.lastCourseLevel);
+      return;
+    }
+
+    if (action === "launch-ai-exam-for-query") {
+      const q = (target.dataset.query || "").trim();
+      if (q) launchAiGeneratedExam({ jobTitle: q });
+      return;
+    }
+
+    if (action === "launch-ai-exam-from-course") {
+      const pl = state.ws.lastCoursePlaylist;
+      if (!pl) return;
+      const modTitles = (pl.modules || []).map((m) => m.title_ar || m.title_en).filter(Boolean);
+      launchAiGeneratedExam({
+        jobTitle: pl.role_title_ar || pl.job_title,
+        courseModules: modTitles,
+      });
+      return;
+    }
+
+    if (action === "ai-pl-select-mod") {
+      state.ws.activeCourseModIdx = Number(target.dataset.modIdx || 0);
+      state.ws.activeCourseVidIdx = 0;
+      saveWorkspaceState();
+      refreshSeekerStage();
+      return;
+    }
+
+    if (action === "ai-pl-select-vid") {
+      state.ws.activeCourseVidIdx = Number(target.dataset.vidIdx || 0);
+      saveWorkspaceState();
+      refreshSeekerStage();
+      return;
+    }
+
+    if (action === "ai-pl-step") {
+      const pl = state.ws.lastCoursePlaylist;
+      if (!pl || !(pl.modules || []).length) return;
+      const dir = Number(target.dataset.dir || 1);
+      const next = Math.max(0, Math.min(pl.modules.length - 1, Number(state.ws.activeCourseModIdx || 0) + dir));
+      state.ws.activeCourseModIdx = next;
+      state.ws.activeCourseVidIdx = 0;
+      saveWorkspaceState();
+      refreshSeekerStage();
+      return;
+    }
+
+    if (action === "ai-pl-toggle-done") {
+      const pl = state.ws.lastCoursePlaylist;
+      const sk = target.dataset.skillKey;
+      if (!pl || !sk) return;
+      if (state.profile && state.token) {
+        target.disabled = true;
+        try {
+          const res = await api("/api/courses/progress/toggle", {
+            method: "POST",
+            body: { scope_id: pl.playlist_id, skill_key: sk },
+          });
+          state.courseProgressMap = res.progress || state.courseProgressMap;
+          toast(res.completed ? "تم حفظ إنجاز المرحلة في حسابك!" : "تم إلغاء علامة الإنجاز", res.completed ? "ok" : "");
+        } catch (err) {
+          toast(err.message, "err");
+        } finally {
+          target.disabled = false;
+        }
+      } else {
+        toggleLocalDoneSkill(pl.playlist_id, sk);
+      }
+      refreshSeekerStage();
       return;
     }
 

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -100,6 +101,7 @@ app = FastAPI(
     ],
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -158,7 +160,17 @@ async def _ensure_serverless_bootstrap(request: Request, call_next):
                 content={"detail": "جلسة الدخول منتهية أو الحساب موقوف — يرجى تسجيل الدخول مجددًا."},
             )
 
-    return await call_next(request)
+    response = await call_next(request)
+    if not path.startswith("/api") and request.method == "GET" and response.status_code == 200:
+        low_path = path.lower()
+        if low_path.endswith((".js", ".css", ".jpg", ".jpeg", ".png", ".webp", ".svg", ".woff2", ".ttf", ".ico")):
+            response.headers.setdefault(
+                "Cache-Control",
+                "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+            )
+        elif low_path in ("/", "/index.html"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 # أولًا: كل مسارات الـ API (/api/*) والتوثيق (/docs, /openapi.json)
 app.include_router(router)

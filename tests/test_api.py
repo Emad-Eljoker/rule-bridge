@@ -2332,3 +2332,158 @@ def test_v44_our_team_id_cards_real_qr_and_admin_crud(monkeypatch):
     assert created.status_code == 200
     assert created.json()["slug"] == "khaled-saad-qa"
     assert client.delete("/api/admin/team/khaled-saad-qa", headers=a_hdr).status_code == 200
+
+
+def test_v50_exhibition_live_jobs_ai_course_ai_exam_basic_ats_and_talents(monkeypatch, tmp_path):
+    """اختبار شامل لرحلة v5.0 Exhibition Edition: البحث الحي الموثّق، بدائل AI، كورس Playlist، اختبار AI، Basic ATS CV، واستكشاف المواهب."""
+    from api.services import ai_engine
+
+    # عزل استدعاءات Gemini الخارجية في الاختبار الآلي ليبقى حتميًا وسريعًا بدون استهلاك حصة
+    monkeypatch.setattr(ai_engine, "CONFIG_PATH", tmp_path / "ai_config.json")
+    for env_k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(env_k, raising=False)
+
+    seeker = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "يوسف محمود النجار",
+            "email": "youssef.v50@test.eg",
+            "password": "Youssef@123",
+            "role": "job_seeker",
+            "phone": "01055554444",
+            "city": "القاهرة",
+            "education_code": "cs_it",
+            "skills": ["html_css", "javascript", "react"],
+            "linkedin_url": "https://linkedin.com/in/youssef-v50",
+            "github_url": "https://github.com/youssef-v50",
+        },
+    ).json()
+    s_hdr = {"Authorization": f"Bearer {seeker['token']}"}
+
+    # 1) بحث حي موثّق عن وظيفة موجودة -> يرجع إعلانات فعلية
+    live_ok = client.post(
+        "/api/jobs/live-search",
+        headers=s_hdr,
+        json={"query": "Frontend Developer", "include_external": False},
+    )
+    assert live_ok.status_code == 200
+    live_data = live_ok.json()
+    assert live_data["found_exact"] is True
+    assert live_data["total_count"] >= 1
+    assert all(j.get("verified_live") is True for j in live_data["jobs"])
+
+    # 2) بحث عن مجال غير موجود حاليًا -> صدق كامل (0 إعلانات عشوائية) + 3 بدائل قريبة
+    live_empty = client.post(
+        "/api/jobs/live-search",
+        headers=s_hdr,
+        json={"query": "خبير زراعة في المريخ 2099", "include_external": False},
+    )
+    assert live_empty.status_code == 200
+    empty_data = live_empty.json()
+    assert empty_data["found_exact"] is False
+    assert empty_data["total_count"] == 0
+    assert empty_data["jobs"] == []
+    assert len(empty_data["alternatives"]) == 3
+    assert empty_data["no_results_message"]
+
+    # 3) توليد خارطة كورس تأهيلي + قائمة تشغيل يوتيوب مرتّبة (Playlist)
+    course_res = client.post(
+        "/api/ai/course-roadmap",
+        headers=s_hdr,
+        json={
+            "job_title": "Frontend Developer",
+            "required_skills": ["HTML5", "CSS3", "JavaScript", "React"],
+            "level": "beginner",
+            "fetch_live_youtube": False,
+        },
+    )
+    assert course_res.status_code == 200
+    pl = course_res.json()
+    assert pl["playlist_id"].startswith("PL-")
+    assert pl["modules_count"] >= 3
+    assert all(len(m.get("videos") or []) >= 1 for m in pl["modules"])
+
+    # 4) توليد اختبار واقعي مبني على وحدات الكورس (بدون تسريب correct_idx!)
+    gen_res = client.post(
+        "/api/ai/generate-exam",
+        headers=s_hdr,
+        json={
+            "job_title": "Cloud Solutions Architect",
+            "course_modules": [m["title_ar"] for m in pl["modules"]],
+            "num_questions": 6,
+        },
+    )
+    assert gen_res.status_code == 200
+    exam = gen_res.json()
+    assert exam["exam_id"].startswith("AIEX-")
+    assert exam["total_questions"] == 6
+    assert all("correct_idx" not in q for q in exam["questions"])
+
+    # استخراج الإجابات الصحيحة من السجل في قاعدة الاختبار لتجربة اجتياز 100%
+    from api.db import SessionLocal
+    from api.models import GeneratedExam
+    import json as _json
+
+    with SessionLocal() as db:
+        row = db.get(GeneratedExam, exam["exam_id"])
+        stored_qs = _json.loads(row.questions_json)
+        correct_answers = {q["qid"]: q["correct_idx"] for q in stored_qs}
+
+    # 5) تصحيح اختبار الـ AI وإصدار شهادة QR حقيقية
+    sub_res = client.post(
+        f"/api/ai/exams/{exam['exam_id']}/submit",
+        headers=s_hdr,
+        json={
+            "candidate_name": "يوسف محمود النجار",
+            "candidate_email": "youssef.v50@test.eg",
+            "profile_id": seeker["user"]["id"],
+            "answers": correct_answers,
+            "verify_origin": "https://rule-bridge.vercel.app",
+        },
+    )
+    assert sub_res.status_code == 200
+    cert = sub_res.json()
+    assert cert["cert_code"].startswith("RB-CERT-")
+    assert cert["passed"] is True
+    assert cert["percentage"] == 100
+    assert "<svg" in cert["qr_svg"]
+
+    # 6) توليد Basic ATS CV وإدراج نتيجة اختبار الـ AI تلقائيًا
+    cv_res = client.post(
+        "/api/cv/generate",
+        headers=s_hdr,
+        json={
+            "profile_id": seeker["user"]["id"],
+            "career_id": "frontend",
+            "custom_job_title": "Cloud Solutions Architect",
+            "language": "en",
+            "template": "basic_ats",
+            "verify_origin": "https://rule-bridge.vercel.app",
+        },
+    )
+    assert cv_res.status_code == 200
+    cv_body = cv_res.json()
+    assert cv_body["template"] == "basic_ats"
+    assert cv_body["target_title"] == "Cloud Solutions Architect"
+    cert_codes_in_cv = [c["cert_code"] for c in cv_body["cv"]["verified_certificates"]]
+    assert cert["cert_code"] in cert_codes_in_cv
+
+    # 7) استكشاف المواهب لمسؤول التوظيف (ممنوع على باحث العمل 403 ومفتوح لمسؤول التوظيف 200)
+    assert client.get("/api/recruiter/talents", headers=s_hdr).status_code == 403
+    hr_tok = client.post(
+        "/api/auth/login",
+        json={"email": "hr@paymob-demo.eg", "password": "Recruiter@123"},
+    ).json()["token"]
+    hr_hdr = {"Authorization": f"Bearer {hr_tok}"}
+    tal_res = client.get("/api/recruiter/talents", headers=hr_hdr, params={"verified_only": "true"})
+    assert tal_res.status_code == 200
+    tal_data = tal_res.json()
+    assert tal_data["count"] >= 1
+    found_youssef = [t for t in tal_data["talents"] if t["email"] == "youssef.v50@test.eg"]
+    assert found_youssef and found_youssef[0]["best_exam_percent"] == 100
+    assert found_youssef[0]["github_url"] == "https://github.com/youssef-v50"
+
+    # 8) فحص Cache-Control لأصول الواجهة الثابتة لسرعة التحميل على Vercel CDN
+    css_resp = client.get("/styles.css")
+    assert css_resp.status_code == 200
+    assert "max-age=" in css_resp.headers.get("cache-control", "")

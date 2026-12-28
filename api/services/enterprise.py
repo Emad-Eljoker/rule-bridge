@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..models import (
     CompanyProfile,
+    CourseProgress,
     CustomJobQuestion,
     ExamAttempt,
     JobApplication,
@@ -1110,3 +1111,150 @@ def export_candidates_csv(
             ]
         )
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# 6) اكتشاف المواهب المتميزة (Smart Talent Discovery لمسؤولي التوظيف — v5.0)
+# ---------------------------------------------------------------------------
+
+
+def discover_talents(
+    db: Session,
+    q: str = "",
+    skill: str = "",
+    verified_only: bool = False,
+    limit: int = 25,
+) -> Dict:
+    """
+    يعرض لمسؤول التوظيف أبرز المواهب النشطة على المنصة (من لم يتقدموا بعد لوظائفه)
+    مع شهادات الـ QR الموثّقة، إنجاز الكورسات، وروابط ملفاتهم القوية على LinkedIn / GitHub / Portfolio.
+    """
+    ensure_demo_accounts(db)
+    seekers = list(
+        db.scalars(
+            select(UserProfile)
+            .where(UserProfile.role == "job_seeker", UserProfile.is_active.is_(True))
+            .order_by(UserProfile.updated_at.desc())
+            .limit(120)
+        ).all()
+    )
+    if not seekers:
+        return {"count": 0, "talents": []}
+
+    seeker_ids = [s.id for s in seekers]
+    passed_exams = list(
+        db.scalars(
+            select(ExamAttempt)
+            .where(ExamAttempt.passed.is_(True))
+            .order_by(ExamAttempt.percentage.desc(), ExamAttempt.created_at.desc())
+        ).all()
+    )
+    exams_by_pid: Dict[str, List[ExamAttempt]] = {}
+    exams_by_email: Dict[str, List[ExamAttempt]] = {}
+    for att in passed_exams:
+        if att.profile_id:
+            exams_by_pid.setdefault(att.profile_id, []).append(att)
+        if att.candidate_email:
+            exams_by_email.setdefault(att.candidate_email.strip().lower(), []).append(att)
+
+    progress_counts: Dict[str, int] = {}
+    for pid, cnt in db.execute(
+        select(CourseProgress.profile_id, func.count(CourseProgress.id))
+        .where(CourseProgress.profile_id.in_(seeker_ids), CourseProgress.completed.is_(True))
+        .group_by(CourseProgress.profile_id)
+    ).all():
+        progress_counts[str(pid)] = int(cnt)
+
+    nq = normalize_ar((q or "").strip()).lower()
+    nskill = normalize_ar((skill or "").strip()).lower()
+
+    talents: List[Dict] = []
+    from .profiles import SKILL_MAP
+
+    for p in seekers:
+        raw_skills = [str(s).strip() for s in json.loads(p.skills_json or "[]") if str(s).strip()]
+        skills = [SKILL_MAP.get(s, s) for s in raw_skills]
+        seen_c: Set[str] = set()
+        certs: List[Dict] = []
+        for att in (exams_by_pid.get(p.id) or []) + (exams_by_email.get((p.email or "").strip().lower()) or []):
+            if att.cert_code in seen_c:
+                continue
+            seen_c.add(att.cert_code)
+            certs.append(
+                {
+                    "cert_code": att.cert_code,
+                    "job_title": att.job_title or att.career_title,
+                    "percentage": int(att.percentage or 0),
+                    "issued_at": att.created_at.date().isoformat(),
+                }
+            )
+
+        if verified_only and not certs:
+            continue
+
+        if nq:
+            hay = normalize_ar(
+                f"{p.full_name} {p.headline} {p.bio} {p.city} {p.education_label} {' '.join(skills)} "
+                + " ".join(c["job_title"] for c in certs)
+            ).lower()
+            if nq not in hay and not all(tok in hay for tok in nq.split() if len(tok) >= 2):
+                continue
+
+        if nskill:
+            sk_hay = normalize_ar(" ".join(skills) + " " + (p.headline or "")).lower()
+            if nskill not in sk_hay:
+                continue
+
+        best_exam = max((c["percentage"] for c in certs), default=0)
+        courses_done = progress_counts.get(p.id, 0)
+        has_linkedin = bool((p.linkedin_url or "").strip())
+        has_github = bool((p.github_url or "").strip())
+        has_portfolio = bool((p.portfolio_url or "").strip())
+        ext_links_count = int(has_linkedin) + int(has_github) + int(has_portfolio)
+
+        # حساب درجة تميّز الموهبة (Talent Readiness Score 0..100)
+        score = 30
+        if certs:
+            score += min(32, 16 + int(round(best_exam * 0.16)))
+        score += min(18, len(skills) * 4)
+        score += min(12, ext_links_count * 5)
+        score += min(8, courses_done * 2)
+        score = min(99, score)
+
+        talents.append(
+            {
+                "id": p.id,
+                "full_name": p.full_name,
+                "headline": p.headline or (f"متخصص {', '.join(skills[:3])}" if skills else "مرشح جاهز للعمل"),
+                "bio": p.bio or "",
+                "city": p.city or "القاهرة",
+                "email": p.email,
+                "phone": p.phone or "",
+                "education_label": p.education_label or p.education_code,
+                "experience_level": p.experience_level,
+                "skills": skills[:8],
+                "is_student": bool(p.is_student),
+                "is_pwd": bool(p.is_pwd),
+                "linkedin_url": p.linkedin_url or "",
+                "github_url": p.github_url or "",
+                "portfolio_url": p.portfolio_url or "",
+                "external_profiles_count": ext_links_count,
+                "verified_certs_count": len(certs),
+                "best_exam_percent": best_exam,
+                "verified_certs": certs[:4],
+                "courses_completed": courses_done,
+                "talent_score": score,
+            }
+        )
+
+    talents.sort(
+        key=lambda t: (t["talent_score"], t["verified_certs_count"], t["external_profiles_count"]),
+        reverse=True,
+    )
+    sliced = talents[: max(1, min(60, int(limit or 25)))]
+    return {
+        "query": q or "",
+        "count": len(sliced),
+        "total_matched": len(talents),
+        "talents": sliced,
+    }

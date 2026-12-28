@@ -4973,3 +4973,608 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
     border-top: 0.5mm solid #0284c7 !important;
   }
 }
+
+/* ==========================================================================
+   RULE BRIDGE v5.0 — International Exhibition Edition
+   - Glowing Blue Shimmer Progress Popout
+   - Partial Shimmer Skeletons (Streaming UX)
+   - Intent-First Guided Progressive Disclosure Workspace
+   - Verified Live Jobs Cards + Direct Apply Auto-Fill Helper
+   - AI Course Roadmap & Playable Playlist Studio
+   - Pure Basic ATS CV Format (Zero Effects, Crisp Print)
+   - Recruiter Smart Talent Discovery Cards
+   ========================================================================== */
+
+/* ---- 1) Glowing Electric-Blue Shimmer Progress Popout ---- */
+
+.rb-progress-popout {
+  position: fixed;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(490px, calc(100vw - 28px));
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 18px;
+  padding: 16px 20px 18px;
+  box-shadow:
+    0 20px 50px rgba(2, 6, 23, 0.45),
+    0 0 28px rgba(37, 99, 235, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  z-index: 260;
+  animation: rbPopIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes rbPopIn {
+  from { opacity: 0; transform: translate(-50%, 18px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.rb-progress-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.rb-progress-beacon {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.8);
+  animation: rbBeaconPulse 1.4s infinite;
+  flex: 0 0 11px;
+}
+
+@keyframes rbBeaconPulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); }
+  70% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+.rb-progress-title {
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: #ffffff;
+  flex: 1 1 auto;
+}
+
+.rb-progress-pct {
+  font-family: "Inter", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-progress-sub {
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.rb-glow-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.rb-glow-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 35%, #38bdf8 70%, #60a5fa 100%);
+  box-shadow:
+    0 0 14px rgba(56, 189, 248, 0.92),
+    0 0 28px rgba(37, 99, 235, 0.72);
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.rb-glow-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 22%,
+    rgba(224, 242, 254, 0.95) 50%,
+    rgba(255, 255, 255, 0.14) 78%,
+    transparent 100%
+  );
+  width: 55%;
+  animation: rbGlowSweep 1.35s ease-in-out infinite alternate;
+}
+
+@keyframes rbGlowSweep {
+  0% { transform: translateX(-115%); }
+  100% { transform: translateX(220%); }
+}
+
+/* ---- 2) Partial Shimmer Skeletons (Streaming Section Loader) ---- */
+
+.rb-skel {
+  position: relative;
+  overflow: hidden;
+  background: #e2e8f0;
+  border-radius: 10px;
+}
+.rb-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: rbSkelShimmer 1.35s infinite;
+}
+@keyframes rbSkelShimmer {
+  100% { transform: translateX(100%); }
+}
+.rb-skel-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rb-skel-line { height: 13px; border-radius: 7px; }
+.rb-skel-line.lg { height: 20px; width: 65%; }
+.rb-skel-line.md { width: 85%; }
+.rb-skel-line.sm { width: 45%; }
+.rb-skel-pills { display: flex; gap: 8px; }
+.rb-skel-pill { height: 26px; width: 84px; border-radius: 999px; }
+
+/* ---- 3) Intent-First Guided Workspace (Clean Progressive Disclosure) ---- */
+
+.guided-hero {
+  background: linear-gradient(135deg, #0f172a 0%, #172554 55%, #0c4a6e 100%);
+  color: #fff;
+  border-radius: 22px;
+  padding: 26px 28px;
+  margin-bottom: 18px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+}
+.guided-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.guided-hero h1 {
+  margin: 4px 0 0;
+  font-size: 1.52rem;
+  font-weight: 700;
+  color: #fff;
+}
+.guided-hero p {
+  margin: 5px 0 0;
+  font-size: 0.92rem;
+  color: #cbd5e1;
+}
+
+.intent-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.intent-toggle-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.intent-card-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: right;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  font-family: inherit;
+}
+.intent-card-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(125, 211, 252, 0.55);
+  transform: translateY(-1px);
+}
+.intent-card-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #38bdf8;
+  box-shadow: 0 10px 28px rgba(14, 165, 233, 0.28);
+}
+.intent-card-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+.intent-card-btn.active .intent-card-ico {
+  background: linear-gradient(135deg, #1d4ed8, #0284c7);
+  color: #ffffff;
+}
+.intent-card-title {
+  display: block;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.intent-card-sub {
+  display: block;
+  font-size: 0.79rem;
+  margin-top: 3px;
+  opacity: 0.82;
+  line-height: 1.4;
+}
+
+.guided-secondary-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.guided-sec-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  text-decoration: none;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.guided-sec-pill:hover,
+.guided-sec-pill.active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* ---- 4) Focused Search Panel & Verified Live Job Cards ---- */
+
+.focused-stage-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 18px;
+}
+.focused-search-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.focused-search-row input[type="search"],
+.focused-search-row input[type="text"] {
+  flex: 1 1 280px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  font-size: 0.96rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.focused-search-row input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.12);
+}
+
+.live-job-card {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+.live-job-card:hover {
+  transform: translateY(-2px);
+  border-color: #60a5fa;
+  box-shadow: var(--shadow-md);
+}
+.live-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.live-source-pill.local {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+.live-source-pill.ext {
+  background: #f0fdfa;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+}
+.live-job-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.live-job-actions .btn {
+  width: 100%;
+  justify-content: center;
+  padding: 8px 10px;
+  font-size: 0.79rem;
+}
+
+.alt-fields-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 14px;
+}
+.alt-field-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: right;
+  gap: 6px;
+  padding: 15px 16px;
+  border-radius: 15px;
+  border: 1.5px solid #bfdbfe;
+  background: #f8fbff;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.alt-field-btn:hover {
+  border-color: var(--primary);
+  background: #eff6ff;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---- 5) AI Course Roadmap + Playable Playlist Studio ---- */
+
+.ai-playlist-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+.ai-playlist-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 620px;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+.ai-pl-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  text-align: right;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.14s;
+}
+.ai-pl-item:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+.ai-pl-item.active {
+  border-color: var(--primary);
+  background: #eff6ff;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.12);
+}
+.ai-pl-item.done {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.ai-pl-cta-bar {
+  margin-top: 16px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
+  border: 1.5px solid #86efac;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---- 6) Direct Apply Auto-Fill Helper Box ---- */
+
+.autofill-grid {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.autofill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.autofill-row b {
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: block;
+}
+.autofill-row span {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+/* ---- 7) Pure Basic ATS CV Template (Zero Decorative Effects — 100% ATS Machine Readable) ---- */
+
+.cv-paper.tpl-basic_ats {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: 1px solid #d4d4d8;
+  border-radius: 2px;
+  box-shadow: var(--shadow-xs);
+  padding: 34px 38px;
+  font-family: "Arial", "Calibri", "IBM Plex Sans Arabic", sans-serif;
+  line-height: 1.48;
+}
+.tpl-basic_ats .basic-ats-header {
+  text-align: center;
+  border-bottom: 2px solid #000000;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+.tpl-basic_ats .basic-ats-name {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #000000;
+  letter-spacing: 0.02em;
+}
+.tpl-basic_ats .basic-ats-role {
+  margin-top: 3px;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #111111;
+}
+.tpl-basic_ats .basic-ats-contact {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: #111111;
+  line-height: 1.5;
+}
+.tpl-basic_ats .basic-ats-sec {
+  margin-bottom: 13px;
+}
+.tpl-basic_ats .basic-ats-sec-title {
+  margin: 0 0 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #000000;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #000000;
+}
+.tpl-basic_ats .basic-ats-p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #000000;
+}
+.tpl-basic_ats .basic-ats-entry {
+  margin-bottom: 8px;
+}
+.tpl-basic_ats .basic-ats-entry-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.87rem;
+  color: #000000;
+}
+.tpl-basic_ats .basic-ats-entry-sub {
+  font-size: 0.83rem;
+  color: #222222;
+  font-style: italic;
+}
+.tpl-basic_ats .basic-ats-list {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  font-size: 0.84rem;
+  color: #000000;
+}
+.tpl-basic_ats .basic-ats-list li {
+  margin-bottom: 3px;
+}
+
+/* ---- 8) Recruiter Smart Talent Discovery Cards ---- */
+
+.talents-grid {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.talent-card {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-xs);
+}
+.talent-card:hover {
+  border-color: #93c5fd;
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 960px) {
+  .intent-toggle-grid,
+  .intent-toggle-grid.cols-4,
+  .ai-playlist-layout,
+  .alt-fields-grid,
+  .talents-grid {
+    grid-template-columns: 1fr;
+  }
+  .live-job-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .cv-paper.tpl-basic_ats {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}
