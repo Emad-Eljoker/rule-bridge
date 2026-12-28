@@ -12,19 +12,19 @@
 }
 
 :root {
-  --font-sans: "IBM Plex Sans Arabic", "Inter", "Cairo", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-  --font-latin: "Inter", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Cairo", "Tajawal", "Inter", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  --font-latin: "Inter", "Cairo", system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  --bg: #f6f8fc;
-  --bg-soft: #f1f5f9;
+  --bg: #f4f7fb;
+  --bg-soft: #eef2f8;
   --surface: #ffffff;
   --surface-2: #f8fafd;
-  --surface-3: #f1f5f9;
-  --ink: #0f172a;
-  --ink-2: #334155;
-  --muted: #64748b;
-  --line: #e5eaf2;
-  --line-strong: #cbd5e1;
+  --surface-3: #edf2f9;
+  --ink: #0b1324;
+  --ink-2: #1e293b;
+  --muted: #475569;
+  --line: #dce4ef;
+  --line-strong: #94a3b8;
 
   --primary: #1d4ed8;
   --primary-hover: #1e40af;
@@ -59,8 +59,9 @@
   --shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.1), 0 24px 52px rgba(15, 23, 42, 0.12);
 }
 
-/* وضع تكبير الخط لذوي الهمم */
-html.a11y-large { font-size: 18.5px; }
+/* وضع تكبير الخط للبروجكتور وذوي الهمم */
+html { font-size: 16.5px; }
+html.a11y-large { font-size: 19.5px; }
 
 /* وضع التباين العالي لذوي الهمم */
 html.a11y-contrast {
@@ -70,7 +71,7 @@ html.a11y-contrast {
   --surface-3: #e2e8f0;
   --ink: #000000;
   --ink-2: #000000;
-  --muted: #1e293b;
+  --muted: #0f172a;
   --line: #0f172a;
   --line-strong: #000000;
   --primary: #0033cc;
@@ -84,12 +85,14 @@ html, body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.68;
+  font-weight: 500;
+  line-height: 1.72;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+body {
+  font-size: 1rem;
 }
 .email-ltr {
   direction: ltr;
@@ -5576,5 +5579,334 @@ h1, h2, h3, h4, .card-head h2, .card-head h3, .page-head h1, .hero-box h1,
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
+  }
+}
+
+/* ==========================================================================
+   PROJECTOR-GRADE CLARITY + FULL DARK / LIGHT MODE (v5.0.4)
+   ========================================================================== */
+
+/* تحسين وضوح وحجم النصوص والبطاقات للعرض على البروجكتور */
+.small { font-size: 0.91rem; line-height: 1.62; }
+.muted { color: var(--muted); }
+.job-card-title { font-size: 1.12rem; font-weight: 700; line-height: 1.42; color: var(--ink); }
+.job-card-co { font-size: 0.92rem; font-weight: 700; }
+.job-card-desc { font-size: 0.95rem; font-weight: 500; line-height: 1.72; color: var(--ink-2); }
+.job-meta-row { font-size: 0.86rem; font-weight: 600; color: var(--ink-2); }
+.chip { font-size: 0.81rem; font-weight: 700; padding: 4px 11px; }
+.filter-pill { font-size: 0.88rem; font-weight: 700; }
+.btn { font-size: 0.92rem; font-weight: 700; }
+.btn.sm { font-size: 0.86rem; }
+.btn.xs { font-size: 0.8rem; }
+.salary-txt { font-size: 0.92rem; font-weight: 700; }
+.top-nav a { font-size: 0.81rem; padding: 6px 8px; }
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+.job-pwd-note {
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--ok-soft);
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.55;
+}
+
+/* ---- الوضع الداكن الاحترافي الكامل (Exhibition Dark Mode) ---- */
+
+html.theme-dark {
+  color-scheme: dark;
+  --bg: #080f1e;
+  --bg-soft: #0f172a;
+  --surface: #111c33;
+  --surface-2: #172542;
+  --surface-3: #1e2f52;
+  --ink: #f8fafc;
+  --ink-2: #e2e8f0;
+  --muted: #cbd5e1;
+  --line: rgba(148, 163, 184, 0.24);
+  --line-strong: rgba(148, 163, 184, 0.44);
+
+  --primary: #3b82f6;
+  --primary-hover: #60a5fa;
+  --primary-soft: rgba(59, 130, 246, 0.2);
+  --primary-ring: rgba(96, 165, 250, 0.28);
+
+  --accent: #14b8a6;
+  --accent-hover: #2dd4bf;
+  --accent-soft: rgba(20, 184, 166, 0.2);
+
+  --ok: #4ade80;
+  --ok-soft: rgba(34, 197, 94, 0.2);
+
+  --warn: #fbbf24;
+  --warn-soft: rgba(245, 158, 11, 0.2);
+
+  --danger: #f87171;
+  --danger-soft: rgba(239, 68, 68, 0.2);
+
+  --rose: #fb7185;
+  --rose-soft: rgba(244, 63, 94, 0.2);
+
+  --purple: #c4b5fd;
+  --purple-soft: rgba(139, 92, 246, 0.22);
+
+  --shadow-xs: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+html.theme-dark body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+html.theme-dark .site-header {
+  background: rgba(11, 18, 34, 0.94);
+  border-bottom-color: var(--line);
+}
+html.theme-dark .tool-btn {
+  color: #e2e8f0;
+}
+html.theme-dark .tool-btn:hover {
+  background: var(--surface-3);
+  color: #ffffff;
+}
+html.theme-dark .tool-btn.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+html.theme-dark .job-pwd-note {
+  background: rgba(34, 197, 94, 0.16) !important;
+  border-color: rgba(74, 222, 128, 0.45) !important;
+  color: #dcfce7 !important;
+}
+
+html.theme-dark .site-footer {
+  background: #0b1326;
+  border-top-color: var(--line);
+  color: var(--muted);
+}
+
+html.theme-dark .top-nav a.nav-admin-link {
+  color: #ddd6fe;
+  background: rgba(124, 58, 237, 0.24);
+  border-color: rgba(167, 139, 250, 0.4);
+}
+
+html.theme-dark .card,
+html.theme-dark .job-card,
+html.theme-dark .live-job-card,
+html.theme-dark .talent-card,
+html.theme-dark .focused-stage-card,
+html.theme-dark .kpi-card,
+html.theme-dark .readiness-card,
+html.theme-dark .company-card,
+html.theme-dark .service-card,
+html.theme-dark .team-card,
+html.theme-dark .auth-card,
+html.theme-dark .exam-q-card,
+html.theme-dark .pipeline-card,
+html.theme-dark .admin-user-card,
+html.theme-dark .eco-card,
+html.theme-dark .video-stage,
+html.theme-dark .ai-analysis-card,
+html.theme-dark .ats-toolbar,
+html.theme-dark .modal,
+html.theme-dark .notif-popover,
+html.theme-dark .rb-skel-card {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+html.theme-dark .modal-head,
+html.theme-dark .modal-foot,
+html.theme-dark .notif-head {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+
+html.theme-dark .filter-pill,
+html.theme-dark .skill-toggle,
+html.theme-dark .profile-pill,
+html.theme-dark .icon-tool-btn,
+html.theme-dark .logout-icon-btn,
+html.theme-dark .bookmark-btn,
+html.theme-dark .cv-seg-btn,
+html.theme-dark .ai-mode-pill,
+html.theme-dark .ai-starter-btn,
+html.theme-dark .ai-followup-chip,
+html.theme-dark .demo-btn,
+html.theme-dark .role-card {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+html.theme-dark .filter-pill.active,
+html.theme-dark .cv-seg-btn.active,
+html.theme-dark .ai-mode-pill.active,
+html.theme-dark .skill-toggle.active {
+  background: #2563eb !important;
+  border-color: #60a5fa !important;
+  color: #ffffff !important;
+}
+
+html.theme-dark .btn.soft {
+  background: rgba(59, 130, 246, 0.2) !important;
+  color: #93c5fd !important;
+  border: 1px solid rgba(96, 165, 250, 0.35) !important;
+}
+html.theme-dark .btn.soft:hover {
+  background: rgba(59, 130, 246, 0.32) !important;
+  color: #ffffff !important;
+}
+html.theme-dark .btn.ghost {
+  background: var(--surface-2) !important;
+  color: var(--ink) !important;
+  border-color: var(--line-strong) !important;
+}
+html.theme-dark .btn.ghost:hover {
+  background: var(--surface-3) !important;
+}
+html.theme-dark .btn.ok {
+  background: #16a34a !important;
+  color: #ffffff !important;
+}
+html.theme-dark .btn.danger-soft {
+  background: rgba(239, 68, 68, 0.2) !important;
+  color: #fca5a5 !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+}
+
+html.theme-dark input:not([type="checkbox"]):not([type="radio"]),
+html.theme-dark select,
+html.theme-dark textarea,
+html.theme-dark .pass-input-wrap,
+html.theme-dark .ats-select {
+  background: #0d1629 !important;
+  color: #f8fafc !important;
+  border-color: rgba(148, 163, 184, 0.38) !important;
+}
+html.theme-dark input::placeholder,
+html.theme-dark textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+html.theme-dark .chip {
+  background: var(--surface-3);
+  color: #e2e8f0;
+  border: 1px solid var(--line);
+}
+html.theme-dark .chip.info { background: rgba(59, 130, 246, 0.22); color: #93c5fd; border-color: rgba(96, 165, 250, 0.35); }
+html.theme-dark .chip.ok { background: rgba(34, 197, 94, 0.2); color: #86efac; border-color: rgba(74, 222, 128, 0.35); }
+html.theme-dark .chip.teal { background: rgba(20, 184, 166, 0.22); color: #5eead4; border-color: rgba(45, 212, 191, 0.35); }
+html.theme-dark .chip.purple { background: rgba(139, 92, 246, 0.24); color: #ddd6fe; border-color: rgba(167, 139, 250, 0.38); }
+html.theme-dark .chip.warn { background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: rgba(251, 191, 36, 0.35); }
+html.theme-dark .chip.danger { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border-color: rgba(248, 113, 113, 0.38); }
+
+html.theme-dark .live-source-pill.local {
+  background: rgba(59, 130, 246, 0.24);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.42);
+}
+html.theme-dark .live-source-pill.ext {
+  background: rgba(20, 184, 166, 0.24);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.42);
+}
+
+html.theme-dark .intent-card-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #7dd3fc;
+}
+html.theme-dark .intent-card-btn.active .intent-card-ico {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+html.theme-dark .platform-card,
+html.theme-dark .portal-card,
+html.theme-dark .onboarding-preview-item,
+html.theme-dark .onboarding-panel,
+html.theme-dark .ob-task-row,
+html.theme-dark .doc-check-row,
+html.theme-dark .exam-opt,
+html.theme-dark .skill-step-btn,
+html.theme-dark .course-var-btn,
+html.theme-dark .ai-pl-item,
+html.theme-dark .ai-case-card,
+html.theme-dark .ai-step-row,
+html.theme-dark .ai-direct-answer,
+html.theme-dark .ai-related-item,
+html.theme-dark .alt-field-btn,
+html.theme-dark .autofill-row,
+html.theme-dark .authority-bar,
+html.theme-dark .custom-q-item,
+html.theme-dark .custom-q-opt,
+html.theme-dark .admin-activity-row,
+html.theme-dark .admin-last-action,
+html.theme-dark .admin-top-actor,
+html.theme-dark .admin-mini-stat,
+html.theme-dark .cv-ats-card {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+html.theme-dark .ai-card-header,
+html.theme-dark .ai-pl-cta-bar,
+html.theme-dark .ai-fees-box,
+html.theme-dark .tips-box,
+html.theme-dark .pwd-banner,
+html.theme-dark .interview-callout,
+html.theme-dark .feedback-callout,
+html.theme-dark .auth-gate-banner {
+  background: rgba(30, 58, 138, 0.28) !important;
+  border-color: rgba(96, 165, 250, 0.38) !important;
+  color: #f8fafc !important;
+}
+
+html.theme-dark .ai-pl-item.active,
+html.theme-dark .skill-step-btn.active,
+html.theme-dark .course-var-btn.active {
+  background: rgba(37, 99, 235, 0.28) !important;
+  border-color: #60a5fa !important;
+}
+
+html.theme-dark .rb-skel {
+  background: #1e293b;
+}
+html.theme-dark .rb-skel::after {
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.22), transparent);
+}
+
+html.theme-dark .progress-track {
+  background: #1e293b;
+}
+
+/* الحفاظ على صفحات الطباعة الرسمية (الـ CV والشهادة والكارنيه) بألوان ورق حقيقية حتى في الوضع الداكن */
+html.theme-dark .cv-paper,
+html.theme-dark .cert-diploma {
+  color: #0f172a;
+}
+
+@media print {
+  html.theme-dark,
+  html.theme-dark body {
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 }

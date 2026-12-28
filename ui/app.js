@@ -19,6 +19,7 @@
   const DOC_CHECKS_KEY = "rulebridge_doc_checks";
   const AI_CHAT_STORAGE_KEY = "rulebridge_ai_chat_v41";
   const WORKSPACE_STATE_KEY = "rulebridge_workspace_v501";
+  const THEME_MODE_KEY = "rulebridge_theme_mode";
   const A11Y_FONT_KEY = "rulebridge_a11y_font";
   const A11Y_CONTRAST_KEY = "rulebridge_a11y_contrast";
 
@@ -208,6 +209,8 @@
     "info": '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
     "mail": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    "moon": '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   };
 
   function svgIcon(name, size) {
@@ -597,10 +600,19 @@
   // ---------------------------------------------------------------- إتاحة الوصول (ذوي الهمم)
 
   function applyA11y() {
+    const isDark = localStorage.getItem(THEME_MODE_KEY) === "dark";
     const large = localStorage.getItem(A11Y_FONT_KEY) === "1";
     const contrast = localStorage.getItem(A11Y_CONTRAST_KEY) === "1";
+    document.documentElement.classList.toggle("theme-dark", isDark && !contrast);
     document.documentElement.classList.toggle("a11y-large", large);
     document.documentElement.classList.toggle("a11y-contrast", contrast);
+    const tb = $("#btn-theme-toggle");
+    if (tb) {
+      tb.classList.toggle("active", isDark);
+      tb.innerHTML = isDark
+        ? `${svgIcon("sun", 14)}<span>فاتح</span>`
+        : `${svgIcon("moon", 14)}<span>داكن</span>`;
+    }
     const fb = $("#btn-font-scale");
     const cb = $("#btn-contrast");
     if (fb) fb.classList.toggle("active", large);
@@ -925,7 +937,7 @@
       ? `<a class="job-card-co" href="#/company/${encodeURIComponent(j.company_id)}" style="display:inline-flex;align-items:center;gap:4px">${esc(j.company_name)} ${svgIcon("shield-check", 13)}</a>`
       : `<div class="job-card-co">${esc(j.company_name)}</div>`;
     const pwdNoteHtml = (opts.highlightPwd && j.pwd_support_note)
-      ? `<div style="padding:8px 11px;border-radius:10px;background:var(--ok-soft);border:1px solid #bbf7d0;color:#166534;font-size:0.79rem;font-weight:600;display:flex;align-items:flex-start;gap:6px">${svgIcon("heart", 14)}<span>${esc(j.pwd_support_note)}</span></div>`
+      ? `<div class="job-pwd-note">${svgIcon("heart", 14)}<span>${esc(j.pwd_support_note)}</span></div>`
       : "";
     return `
       <article class="job-card" data-job-card-id="${esc(j.id)}">
@@ -8743,10 +8755,20 @@
       return;
     }
 
+    if (action === "toggle-theme") {
+      const next = localStorage.getItem(THEME_MODE_KEY) === "dark" ? "light" : "dark";
+      localStorage.setItem(THEME_MODE_KEY, next);
+      if (next === "dark") localStorage.setItem(A11Y_CONTRAST_KEY, "0");
+      applyA11y();
+      toast(next === "dark" ? "تم تفعيل الوضع الداكن (Dark Mode)" : "تم تفعيل الوضع الفاتح (Light Mode)", "ok");
+      return;
+    }
+
     if (action === "toggle-font") {
       const next = localStorage.getItem(A11Y_FONT_KEY) === "1" ? "0" : "1";
       localStorage.setItem(A11Y_FONT_KEY, next);
       applyA11y();
+      toast(next === "1" ? "تم تكبير الخط للعرض على البروجكتور" : "تمت العودة للحجم الافتراضي", "ok");
       return;
     }
 

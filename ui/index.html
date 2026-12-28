@@ -8,14 +8,29 @@
   <title>RULE BRIDGE — بوابة التوظيف الذكي والتأهيل المهني والأوراق الرسمية</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700&family=Inter:wght@500;600;700&family=Tajawal:wght@500;700;800&display=swap" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" sizes="192x192" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RULE BRIDGE" />
-  <link rel="stylesheet" href="styles.css?v=5.0.3" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("rulebridge_theme_mode") === "dark") {
+          document.documentElement.classList.add("theme-dark");
+        }
+        if (localStorage.getItem("rulebridge_a11y_font") === "1") {
+          document.documentElement.classList.add("a11y-large");
+        }
+        if (localStorage.getItem("rulebridge_a11y_contrast") === "1") {
+          document.documentElement.classList.add("a11y-contrast");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=5.0.5" />
 </head>
 <body>
   <div class="shell">
@@ -33,9 +48,10 @@
         <nav class="top-nav" id="nav-desktop" aria-label="التنقل الرئيسي"></nav>
 
         <div class="header-tools">
-          <div class="a11y-group" title="أدوات إتاحة الوصول لذوي الهمم">
-            <button type="button" class="tool-btn" id="btn-font-scale" data-action="toggle-font" aria-label="تكبير الخط">أ+</button>
-            <button type="button" class="tool-btn" id="btn-contrast" data-action="toggle-contrast" aria-label="تباين عالٍ">تباين</button>
+          <div class="a11y-group" title="المظهر الداكن/الفاتح وحجم الخط للعرض">
+            <button type="button" class="tool-btn theme-toggle-btn" id="btn-theme-toggle" data-action="toggle-theme" aria-label="تبديل الوضع الداكن والفاتح" title="تبديل الوضع الداكن / الفاتح (مناسب للبروجكتور)"></button>
+            <button type="button" class="tool-btn" id="btn-font-scale" data-action="toggle-font" aria-label="تكبير الخط للبروجكتور" title="تكبير الخط للعرض على البروجكتور">أ+</button>
+            <button type="button" class="tool-btn" id="btn-contrast" data-action="toggle-contrast" aria-label="تباين عالٍ" title="وضع التباين العالي">تباين</button>
           </div>
 
           <!-- جرس الإشعارات المباشر (يظهر بعد تسجيل الدخول) -->
@@ -75,6 +91,6 @@
   <div class="toast-wrap no-print" id="toast-wrap" aria-live="polite"></div>
   <div id="modal-root" class="no-print"></div>
 
-  <script src="app.js?v=5.0.3"></script>
+  <script src="app.js?v=5.0.5"></script>
 </body>
 </html>
