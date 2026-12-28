@@ -109,10 +109,10 @@ SEED_JOBS: List[Dict] = [
         "description": "بناء واجهات لوحات التحكم وبوابات الدفع التفاعلية باستخدام HTML5 وCSS3 وJavaScript وReact.js مع فريق هندسي متكامل.",
         "work_mode": "hybrid",
         "job_type": "full_time",
-        "is_student_friendly": True,
+        "is_student_friendly": False,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "بيئة عمل مجهزة بالكامل + مرونة العمل عن بُعد.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "القاهرة الجديدة",
         "address": "التجمع الخامس، القاهرة الجديدة، مصر",
@@ -140,8 +140,8 @@ SEED_JOBS: List[Dict] = [
         "job_type": "part_time",
         "is_student_friendly": True,
         "is_remote": True,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين 100% من المنزل بمواعيد مرنة مناسبة لذوي الهمم والطلاب.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "أونلاين (جميع المحافظات)",
         "address": "عمل عن بُعد — المقر الرئيسي: المعادي، القاهرة",
@@ -197,8 +197,8 @@ SEED_JOBS: List[Dict] = [
         "job_type": "full_time",
         "is_student_friendly": False,
         "is_remote": True,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "فودافون تطبق سياسة توظيف شاملة لذوي الهمم مع دعم كامل للعمل عن بُعد.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "القاهرة — المعادي / أونلاين",
         "address": "القرية التكنولوجية بالمعادي، القاهرة",
@@ -223,10 +223,10 @@ SEED_JOBS: List[Dict] = [
         "description": "تطوير تطبيقات التجار والمحافظ الإلكترونية باستخدام Flutter وDart وربطها بالـ APIs وإصدار نسخ متاجر Google Play وApp Store.",
         "work_mode": "remote",
         "job_type": "full_time",
-        "is_student_friendly": True,
+        "is_student_friendly": False,
         "is_remote": True,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين بالكامل ومتاح لخريجي وطلاب الحاسبات وذوي الهمم.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "أونلاين — القاهرة الجديدة",
         "address": "عمل عن بُعد (المقر: القاهرة الجديدة)",
@@ -242,18 +242,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-106",
         "career_id": "data_analyst",
-        "title": "محلل بيانات (Junior Data Analyst — Excel, SQL, Power BI)",
+        "title": "محلل بيانات مبتدئ للطلاب والخريجين (Excel, SQL, Power BI)",
         "title_en": "Junior Data Analyst Power BI SQL",
         "company_name": "بنك مصر — قطاع التحول الرقمي",
         "company_sector": "القطاع المصرفي والخدمات المالية",
         "company_url": "https://www.banquemisr.com",
-        "description": "تحليل بيانات العمليات المصرفية وإعداد تقارير ولوحات متابعة تفاعلية للإدارة العليا. مناسب جدًا لخريجي تجارة وحاسبات وعلوم.",
+        "description": "تحليل بيانات العمليات المصرفية وإعداد تقارير ولوحات متابعة تفاعلية للإدارة العليا. مناسب جدًا لطلاب وخريجي تجارة وحاسبات وعلوم.",
         "work_mode": "hybrid",
-        "job_type": "full_time",
+        "job_type": "part_time",
         "is_student_friendly": True,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "مقرات مجهزة لذوي الهمم + أولوية استيعاب ضمن مبادرات التمكين المصرفي.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "القاهرة — وسط البلد",
         "address": "151 شارع محمد فريد، وسط البلد، القاهرة",
@@ -269,18 +269,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-107",
         "career_id": "data_analyst",
-        "title": "محلل بيانات أونلاين (متاح لذوي الهمم والطلاب)",
-        "title_en": "Remote Data Analyst",
+        "title": "محلل بيانات أونلاين — مخصص لذوي الهمم (متوافق مع قارئات الشاشة)",
+        "title_en": "Accessible Remote Data Analyst",
         "company_name": "IBM Egypt",
         "company_sector": "السحابة والبيانات والذكاء الاصطناعي",
         "company_url": "https://www.ibm.com/employment/",
-        "description": "فرصة عمل أونلاين بالكامل في تنظيف البيانات وإعداد تقارير الأعمال باستخدام Excel وSQL وPower BI.",
+        "description": "فرصة عمل أونلاين بالكامل مخصصة لذوي الهمم في تنظيف البيانات وإعداد تقارير الأعمال باستخدام Excel وSQL وPower BI بأدوات إتاحة كاملة.",
         "work_mode": "remote",
-        "job_type": "part_time",
-        "is_student_friendly": True,
+        "job_type": "full_time",
+        "is_student_friendly": False,
         "is_remote": True,
         "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين 100% ومصمم ليكون متوافقًا مع قارئات الشاشة وأدوات الإتاحة.",
+        "pwd_support_note": "عمل أونلاين 100% ومصمم بالكامل للتوافق مع قارئات الشاشة وأدوات الإتاحة المساعدة.",
         "is_free_training": False,
         "city": "أونلاين — الجيزة",
         "address": "القرية الذكية، الجيزة (العمل عن بُعد بالكامل)",
@@ -305,8 +305,8 @@ SEED_JOBS: List[Dict] = [
         "job_type": "full_time",
         "is_student_friendly": True,
         "is_remote": True,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "عمل عن بُعد بالكامل مناسب جدًا لذوي الهمم والطلاب الموهوبين في التصميم.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "أونلاين — القرية الذكية",
         "address": "مبنى أورانج، القرية الذكية، الجيزة",
@@ -375,18 +375,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-111",
         "career_id": "qa_testing",
-        "title": "مهندس اختبار برمجيات QA (مناسب للطلاب وذوي الهمم — أونلاين)",
-        "title_en": "Remote QA Software Tester",
+        "title": "مهندس اختبار برمجيات QA أونلاين — مخصص لذوي الهمم",
+        "title_en": "Accessible Remote QA Software Tester",
         "company_name": "Fawry (فوري)",
         "company_sector": "المدفوعات الإلكترونية",
         "company_url": "https://www.fawry.com/careers/",
-        "description": "كتابة حالات الاختبار (Test Cases) وفحص تطبيقات الويب والموبايل والـ APIs قبل الإطلاق. مدخل قوي جدًا لسوق العمل.",
+        "description": "كتابة حالات الاختبار (Test Cases) وفحص تطبيقات الويب والموبايل والـ APIs قبل الإطلاق في بيئة عمل دامجة أونلاين بالكامل.",
         "work_mode": "remote",
         "job_type": "full_time",
-        "is_student_friendly": True,
+        "is_student_friendly": False,
         "is_remote": True,
         "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين بالكامل + تدريب إرشادي في أول شهر.",
+        "pwd_support_note": "عمل أونلاين بالكامل من المنزل + تدريب إرشادي مخصص في أول شهر لذوي الهمم.",
         "is_free_training": False,
         "city": "أونلاين — الجيزة",
         "address": "القرية الذكية، الجيزة (متاح أونلاين 100%)",
@@ -439,8 +439,8 @@ SEED_JOBS: List[Dict] = [
         "job_type": "full_time",
         "is_student_friendly": False,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "مرونة العمل عن بُعد وبيئة مجهزة في المعادي والقرية الذكية.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "القاهرة — المعادي",
         "address": "القرية التكنولوجية بالمعادي، القاهرة",
@@ -456,18 +456,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-114",
         "career_id": "digital_marketing",
-        "title": "أخصائي تسويق رقمي وسوشيال ميديا (للطلاب — شغل أونلاين)",
+        "title": "أخصائي تسويق رقمي وسوشيال ميديا للطلاب (دوام جزئي أونلاين)",
         "title_en": "Remote Digital Marketing Specialist",
         "company_name": "Paymob & شركاء التجارة الإلكترونية",
         "company_sector": "التسويق الرقمي والتجارة الإلكترونية",
         "company_url": "https://paymob.com/en/egy/careers",
-        "description": "إدارة الحملات الإعلانية على Meta وGoogle وكتابة المحتوى التسويقي وتحليل الأداء. مناسب لطلاب وخريجي تجارة وإعلام بدون اشتراط برمجة.",
+        "description": "إدارة الحملات الإعلانية على Meta وGoogle وكتابة المحتوى التسويقي وتحليل الأداء. مناسب لطلاب تجارة وإعلام بدون اشتراط برمجة.",
         "work_mode": "remote",
         "job_type": "part_time",
         "is_student_friendly": True,
         "is_remote": True,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين بالكامل بساعات مرنة ومناسب جدًا لذوي الهمم والطلاب.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "أونلاين (كل المحافظات)",
         "address": "عمل عن بُعد بالكامل من المنزل",
@@ -643,18 +643,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-115",
         "career_id": "accounting_finance",
-        "title": "محاسب مالي مبتدئ (Junior Financial Accountant — Excel & ERP)",
+        "title": "محاسب مالي مبتدئ لطلاب وخريجي تجارة (Excel & ERP)",
         "title_en": "Junior Financial Accountant Excel ERP",
         "company_name": "مجموعة العربي — القطاع المالي",
         "company_sector": "الصناعة والتجارة والمحاسبة المالية",
         "company_url": "https://www.elarabygroup.com",
-        "description": "إعداد القيود اليومية، مراجعة الفواتير الإلكترونية وضريبة القيمة المضافة، وإعداد تقارير الميزانية الشهرية على Excel وبرنامج ERP. مناسب لخريجي وطلاب تجارة.",
+        "description": "إعداد القيود اليومية، مراجعة الفواتير الإلكترونية وضريبة القيمة المضافة، وإعداد تقارير الميزانية الشهرية على Excel وبرنامج ERP. مناسب لطلاب وخريجي تجارة.",
         "work_mode": "hybrid",
-        "job_type": "full_time",
+        "job_type": "part_time",
         "is_student_friendly": True,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "مقرات مجهزة بالكامل + مرونة في ساعات العمل لخريجي التجارة من ذوي الهمم.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "القاهرة — مدينة نصر",
         "address": "مدينة نصر، القاهرة، مصر",
@@ -670,18 +670,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-116",
         "career_id": "graphic_design",
-        "title": "مصمم جرافيك وسوشيال ميديا (Graphic Designer — شغل أونلاين)",
+        "title": "مصمم جرافيك وسوشيال ميديا أونلاين (بيئة عمل دامجة لذوي الهمم)",
         "title_en": "Remote Graphic Designer Photoshop Illustrator",
         "company_name": "استوديو إبداع الرقمي (Cairo Creative)",
         "company_sector": "الدعاية والإعلان والتصميم البصري",
         "company_url": "https://www.behance.net",
-        "description": "تصميم حملات السوشيال ميديا والهويات البصرية والشعارات لشركات مصرية وخليجية باستخدام Photoshop وIllustrator. دوام مرن أونلاين للطلاب والمستقلين.",
+        "description": "تصميم حملات السوشيال ميديا والهويات البصرية والشعارات لشركات مصرية وخليجية باستخدام Photoshop وIllustrator عن بُعد بالكامل.",
         "work_mode": "remote",
         "job_type": "part_time",
-        "is_student_friendly": True,
+        "is_student_friendly": False,
         "is_remote": True,
         "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين 100% من المنزل بمواعيد مرنة وتواصل عبر الإنترنت بالكامل.",
+        "pwd_support_note": "عمل أونلاين 100% من المنزل بمواعيد مرنة وتواصل كتابي/مرئي ميسّر بالكامل لذوي الهمم.",
         "is_free_training": False,
         "city": "أونلاين (جميع المحافظات)",
         "address": "عمل عن بُعد — المقر الرئيسي: الدقي، الجيزة",
@@ -702,13 +702,13 @@ SEED_JOBS: List[Dict] = [
         "company_name": "Vodafone Egypt — People & Culture",
         "company_sector": "الموارد البشرية والاتصالات",
         "company_url": "https://careers.vodafone.com/egypt",
-        "description": "فرز السير الذاتية، استقطاب الكفاءات عبر LinkedIn وWuzzuf، تنسيق المقابلات الوظيفية، ومتابعة ملفات التعيين والتأمينات وقانون العمل المصري.",
+        "description": "فرز السير الذاتية، استقطاب الكفاءات، تنسيق المقابلات الوظيفية، ومتابعة ملفات التعيين والتأمينات وقانون العمل المصري.",
         "work_mode": "hybrid",
         "job_type": "full_time",
         "is_student_friendly": False,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "بيئة عمل شاملة لذوي الهمم مع دعم كامل للعمل الهجين.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "الجيزة — القرية الذكية",
         "address": "مبنى فودافون، القرية الذكية، الجيزة",
@@ -724,18 +724,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-118",
         "career_id": "customer_success",
-        "title": "أخصائي دعم عملاء شات أونلاين (Remote Chat Support — للطلاب وذوي الهمم)",
-        "title_en": "Remote Customer Support Chat Specialist",
+        "title": "أخصائي دعم عملاء شات أونلاين — مخصص لذوي الهمم (بدون مكالمات)",
+        "title_en": "Accessible Remote Chat Support Specialist",
         "company_name": "Paymob (باي موب)",
         "company_sector": "التكنولوجيا المالية وخدمة التجار",
         "company_url": "https://paymob.com/en/egy/careers",
-        "description": "الرد على استفسارات التجار والعملاء عبر الشات والبريد الإلكتروني باستخدام Zendesk CRM ومتابعة حل التذاكر بسرعة. لا يشترط مكالمات صوتية — مناسب للطلاب وذوي الهمم.",
+        "description": "الرد على استفسارات التجار والعملاء عبر الشات والبريد الإلكتروني باستخدام Zendesk CRM دون اشتراط مكالمات صوتية — مخصص لذوي الهمم.",
         "work_mode": "remote",
-        "job_type": "part_time",
-        "is_student_friendly": True,
+        "job_type": "full_time",
+        "is_student_friendly": False,
         "is_remote": True,
         "is_pwd_friendly": True,
-        "pwd_support_note": "عمل أونلاين 100% عبر المحادثة الكتابية فقط (Chat & Email) بدون مكالمات صوتية — مثالي لذوي الهمم والطلاب.",
+        "pwd_support_note": "عمل أونلاين 100% عبر المحادثة الكتابية فقط (Chat & Email) بدون مكالمات صوتية — مصمم خصيصًا لذوي الهمم.",
         "is_free_training": False,
         "city": "أونلاين (كل محافظات مصر)",
         "address": "عمل عن بُعد بالكامل — المقر: القاهرة الجديدة",
@@ -751,18 +751,18 @@ SEED_JOBS: List[Dict] = [
     {
         "id": "JOB-119",
         "career_id": "customer_success",
-        "title": "أخصائي تجربة عملاء ومبيعات شركات (Customer Success & B2B Sales)",
+        "title": "أخصائي تجربة عملاء ومبيعات شركات (مناسب للطلاب والخريجين)",
         "title_en": "Customer Success and B2B Sales Specialist",
         "company_name": "Fawry Business (فوري للأعمال)",
         "company_sector": "المدفوعات الإلكترونية وحلول الشركات",
         "company_url": "https://www.fawry.com/careers/",
         "description": "متابعة حسابات التجار والشركات، مساعدة العملاء الجدد على تفعيل خدمات الدفع الإلكتروني، وتوسيع المبيعات عبر نظام CRM.",
         "work_mode": "hybrid",
-        "job_type": "full_time",
+        "job_type": "part_time",
         "is_student_friendly": True,
         "is_remote": False,
-        "is_pwd_friendly": True,
-        "pwd_support_note": "مقرات مجهزة بالقرية الذكية + أيام عمل عن بُعد أسبوعيًا.",
+        "is_pwd_friendly": False,
+        "pwd_support_note": "",
         "is_free_training": False,
         "city": "الجيزة — القرية الذكية",
         "address": "القرية الذكية، الجيزة، مصر",
@@ -773,6 +773,58 @@ SEED_JOBS: List[Dict] = [
             {"key": "crm_sales", "name": "المبيعات الاستشارية وإدارة الـ CRM", "detail": "متابعة العملاء وإغلاق الصفقات"},
             {"key": "communication", "name": "التفاوض وبناء علاقات العملاء", "detail": "تقديم الحلول ومعالجة الاعتراضات"},
             {"key": "excel_bi", "name": "تقارير المبيعات والأداء الشهري", "detail": "تتبع الأهداف ونسب التجديد"},
+        ],
+    },
+    {
+        "id": "JOB-120",
+        "career_id": "qa_testing",
+        "title": "مختبر إتاحة الوصول الرقمي (Accessibility QA Specialist — مخصص لذوي الهمم)",
+        "title_en": "Digital Accessibility QA Tester WCAG",
+        "company_name": "Vodafone Egypt — VOIS",
+        "company_sector": "الاتصالات وإتاحة الوصول الرقمي",
+        "company_url": "https://careers.vodafone.com/egypt",
+        "description": "مراجعة مواقع وتطبيقات الشركة وفق معايير WCAG العالمية واختبار التوافق مع قارئات الشاشة ولوحة المفاتيح — دور مخصص لتمكين ذوي الهمم.",
+        "work_mode": "remote",
+        "job_type": "full_time",
+        "is_student_friendly": False,
+        "is_remote": True,
+        "is_pwd_friendly": True,
+        "pwd_support_note": "وظيفة مخصصة 100% لتمكين ذوي الهمم بعمل عن بُعد كامل وتجهيزات تقنية مساعدة ومواعيد مرنة.",
+        "is_free_training": False,
+        "city": "أونلاين — القاهرة (المعادي)",
+        "address": "العمل عن بُعد بالكامل — المقر: القرية التكنولوجية بالمعادي",
+        "lat": 29.9692,
+        "lng": 31.2784,
+        "salary_range": "13,000 - 19,000 ج.م / شهريًا",
+        "required_skills": [
+            {"key": "testing", "name": "اختبار إتاحة الوصول (WCAG & Screen Readers)", "detail": "فحص المواقع والتطبيقات بـ NVDA / VoiceOver"},
+            {"key": "html_css", "name": "أساسيات Semantic HTML & ARIA", "detail": "تحديد تحسينات إتاحة الوصول في الواجهات"},
+        ],
+    },
+    {
+        "id": "JOB-121",
+        "career_id": "accounting_finance",
+        "title": "أخصائي مراجعة بيانات وفواتير إلكترونية — مخصص لذوي الهمم (أونلاين)",
+        "title_en": "Accessible Remote Financial Data Specialist",
+        "company_name": "بنك مصر — مبادرة التمكين والشمول",
+        "company_sector": "القطاع المصرفي والشمول المالي",
+        "company_url": "https://www.banquemisr.com",
+        "description": "إدخال ومراجعة الفواتير والتقارير المالية اليومية على Excel وأنظمة البنك ضمن مبادرة التمكين المهني لذوي الهمم.",
+        "work_mode": "hybrid",
+        "job_type": "full_time",
+        "is_student_friendly": False,
+        "is_remote": False,
+        "is_pwd_friendly": True,
+        "pwd_support_note": "توظيف ضمن نسبة التمكين المخصصة لذوي الهمم مع مقر مجهز بالكامل وأيام عمل من المنزل.",
+        "is_free_training": False,
+        "city": "القاهرة — وسط البلد",
+        "address": "151 شارع محمد فريد، وسط البلد، القاهرة",
+        "lat": 30.0497,
+        "lng": 31.2422,
+        "salary_range": "11,500 - 16,500 ج.م / شهريًا",
+        "required_skills": [
+            {"key": "excel_bi", "name": "Excel وتنظيم الجداول المالية", "detail": "مراجعة البيانات وإعداد التقارير اليومية"},
+            {"key": "accounting", "name": "أساسيات الفواتير والمراجعة المالية", "detail": "التدقيق والمطابقة المحاسبية"},
         ],
     },
     {
@@ -814,7 +866,28 @@ def ensure_seeded_jobs(db: Session) -> None:
     changed = False
 
     for item in SEED_JOBS:
-        if item["id"] in existing_ids:
+        existing_row = db.get(JobPosting, item["id"]) if item["id"] in existing_ids else None
+        if existing_row is not None:
+            # مزامنة تصنيفات الفلاتر الدقيقة مع القواعد القائمة (بما فيها Neon) حتى تظهر كل فئة بفرصها المخصصة بوضوح
+            if (
+                existing_row.is_student_friendly != item["is_student_friendly"]
+                or existing_row.is_remote != item["is_remote"]
+                or existing_row.is_pwd_friendly != item["is_pwd_friendly"]
+                or existing_row.pwd_support_note != item["pwd_support_note"]
+                or existing_row.title != item["title"]
+            ):
+                existing_row.title = item["title"]
+                existing_row.title_en = item["title_en"]
+                existing_row.job_type = item["job_type"]
+                existing_row.is_student_friendly = item["is_student_friendly"]
+                existing_row.is_remote = item["is_remote"]
+                existing_row.is_pwd_friendly = item["is_pwd_friendly"]
+                existing_row.pwd_support_note = item["pwd_support_note"]
+                existing_row.platforms_json = json.dumps(
+                    _build_platforms(item["title_en"], item["title"], item["company_name"], item["company_url"]),
+                    ensure_ascii=False,
+                )
+                changed = True
             continue
         career_id = item["career_id"]
         if career_id == "python":
@@ -1053,14 +1126,23 @@ def search_jobs(
 
     filtered: List[Tuple[int, Dict]] = []
     for r in rows:
-        if student_only and not r.is_student_friendly:
-            continue
-        if remote_only and not (r.is_remote or r.work_mode == "remote"):
-            continue
-        if pwd_only and not r.is_pwd_friendly:
-            continue
-        if free_training_only and not r.is_free_training:
-            continue
+        if free_training_only:
+            if not r.is_free_training:
+                continue
+            if student_only and not r.is_student_friendly:
+                continue
+            if remote_only and not (r.is_remote or r.work_mode == "remote"):
+                continue
+            if pwd_only and not r.is_pwd_friendly:
+                continue
+        else:
+            # عند اختيار فلتر وظائف محدد (طلاب / أونلاين / ذوي الهمم) نعرض الوظائف المخصصة له فقط دون خلط التدريبات المجانية بها!
+            if student_only and (not r.is_student_friendly or r.is_free_training):
+                continue
+            if remote_only and (not (r.is_remote or r.work_mode == "remote") or r.is_free_training):
+                continue
+            if pwd_only and (not r.is_pwd_friendly or r.is_free_training):
+                continue
         if career_id and r.career_id != career_id:
             continue
 
@@ -1116,12 +1198,12 @@ def search_jobs(
             "note": f"وظيفة «{cleaned_q}» غير متاحة الآن في الإعلانات الموثّقة — لا نعرض كروت منصات لا يوجد عليها الإعلان فعليًا. يمكنك تجربة البحث الحي الشامل بالـ AI أو اختيار مجال بديل قريب.",
         }
 
-    # إحصائيات سريعة للفلاتر العلوية
+    # إحصائيات سريعة للفلاتر العلوية تطابق تمامًا عدد البطاقات عند الضغط على كل فلتر!
     counts = {
         "all": len(rows),
-        "students": sum(1 for r in rows if r.is_student_friendly),
-        "remote": sum(1 for r in rows if r.is_remote or r.work_mode == "remote"),
-        "pwd": sum(1 for r in rows if r.is_pwd_friendly),
+        "students": sum(1 for r in rows if r.is_student_friendly and not r.is_free_training),
+        "remote": sum(1 for r in rows if (r.is_remote or r.work_mode == "remote") and not r.is_free_training),
+        "pwd": sum(1 for r in rows if r.is_pwd_friendly and not r.is_free_training),
         "free_trainings": sum(1 for r in rows if r.is_free_training),
     }
 

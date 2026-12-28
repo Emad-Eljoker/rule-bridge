@@ -914,7 +914,8 @@
     return out.join("");
   }
 
-  function renderJobCard(j) {
+  function renderJobCard(j, viewOpts) {
+    const opts = viewOpts || {};
     const skillsHtml = (j.required_skills || []).slice(0, 4).map((s) =>
       `<span class="chip">${esc(s.name)}</span>`
     ).join("");
@@ -923,10 +924,13 @@
     const companyHtml = j.company_id
       ? `<a class="job-card-co" href="#/company/${encodeURIComponent(j.company_id)}" style="display:inline-flex;align-items:center;gap:4px">${esc(j.company_name)} ${svgIcon("shield-check", 13)}</a>`
       : `<div class="job-card-co">${esc(j.company_name)}</div>`;
+    const pwdNoteHtml = (opts.highlightPwd && j.pwd_support_note)
+      ? `<div style="padding:8px 11px;border-radius:10px;background:var(--ok-soft);border:1px solid #bbf7d0;color:#166534;font-size:0.79rem;font-weight:600;display:flex;align-items:flex-start;gap:6px">${svgIcon("heart", 14)}<span>${esc(j.pwd_support_note)}</span></div>`
+      : "";
     return `
       <article class="job-card" data-job-card-id="${esc(j.id)}">
         <div class="job-card-top">
-          <span class="ico-badge ${j.is_free_training ? "purple" : ""}">${svgIcon(j.icon || "briefcase", 21)}</span>
+          <span class="ico-badge ${j.is_free_training ? "purple" : (opts.highlightPwd ? "ok" : "")}">${svgIcon(j.icon || "briefcase", 21)}</span>
           <div style="flex:1 1 auto;min-width:0">
             <h3 class="job-card-title">${esc(j.title)}</h3>
             ${companyHtml}
@@ -939,6 +943,7 @@
           </button>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${jobBadgesHtml(j)}</div>
+        ${pwdNoteHtml}
         <div class="job-meta-row">
           <span>${svgIcon("map-pin", 14)} ${esc(j.city)}</span>
           <span>${svgIcon("eye", 14)} <span class="num">${views}</span> مشاهدة</span>
@@ -949,7 +954,7 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap">${skillsHtml}</div>
         <div class="job-card-foot">
           <span class="salary-txt">${esc(j.salary_range || j.job_type_label)}</span>
-          <a class="btn sm" href="#/job/${encodeURIComponent(j.id)}">عرض المنصات والكورسات ←</a>
+          <a class="btn sm" href="#/job/${encodeURIComponent(j.id)}">التفاصيل والكورسات ←</a>
         </div>
       </article>`;
   }
@@ -5126,7 +5131,17 @@
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px">
         <div style="font-weight:700;font-size:1.05rem">
-          ${q ? `نتائج المنصة لـ «${esc(q)}» (${res.count})` : `الوظائف والتدريبات المتاحة الآن (${res.count})`}
+          ${q
+            ? `نتائج المنصة لـ «${esc(q)}» (${res.count})`
+            : (filter === "pwd"
+              ? `وظائف مخصصة ومجهّزة لذوي الهمم فقط (${res.count})`
+              : (filter === "students"
+                ? `وظائف مدفوعة مناسبة للطلاب بدوام مرن فقط (${res.count})`
+                : (filter === "remote"
+                  ? `وظائف شغل أونلاين 100% عن بُعد فقط (${res.count})`
+                  : (filter === "trainings"
+                    ? `التدريبات والمنح المجانية المعتمدة فقط (${res.count})`
+                    : `كل الوظائف والتدريبات المتاحة الآن (${res.count})`))))}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${(q || filter !== "all" || edu || skills.length) ? '<a class="btn ghost sm" href="#/jobs">عرض كل الوظائف</a>' : ""}
@@ -5137,7 +5152,7 @@
       </div>
 
       <div class="jobs-grid">
-        ${res.jobs.map(renderJobCard).join("") || (res.dynamic_opportunity ? "" : `
+        ${res.jobs.map((j) => renderJobCard(j, { highlightPwd: filter === "pwd" })).join("") || (res.dynamic_opportunity ? "" : `
           <div class="card" style="grid-column:1/-1">
             <div class="empty">
               <b>لم نجد وظيفة مطابقة تمامًا لهذه الفلاتر الآن</b>
