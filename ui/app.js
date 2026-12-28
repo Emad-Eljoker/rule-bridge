@@ -211,6 +211,8 @@
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     "moon": '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    "menu": '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>',
+    "panel-right": '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/>',
   };
 
   function svgIcon(name, size) {
@@ -701,51 +703,134 @@
       <div class="notif-list">${itemsHtml}</div>`;
   }
 
+  const SIDEBAR_COLLAPSE_KEY = "rulebridge_sidebar_collapsed";
+
+  const PAGE_TITLES = {
+    dashboard: "لوحة القيادة الذكية",
+    jobs: "سوق الوظائف الموثّقة",
+    job: "تفاصيل الفرصة والتقديم",
+    trainings: "التدريبات والمنح المجانية",
+    docs: "دليل الأوراق الرسمية في مصر",
+    service: "تفاصيل الخدمة الرسمية",
+    ai: "المستشار الذكي AI",
+    learn: "استوديو الكورسات المدمجة",
+    exams: "الاختبارات وشهادات QR",
+    "ai-exam": "الاختبار التفاعلي المولّد بالـ AI",
+    verify: "التحقق الرسمي من الشهادة (QR)",
+    cv: "استوديو السيرة الذاتية (Basic ATS CV)",
+    recruiter: "بوابة الشركات ومسؤولي التوظيف",
+    companies: "دليل الشركات المصرية الموثّقة",
+    company: "ملف الشركة الموثّقة",
+    profile: "الملف الشخصي وإعدادات الحساب",
+    admin: "مركز الإدارة والصلاحيات",
+    team: "فريق التطوير وكروت الهوية (Our Team)",
+    auth: "بوابة الدخول والتسجيل",
+  };
+
   function renderHeader(activePath) {
+    const routeName = parseHash().name || "dashboard";
     const isLockedGuest = state.authRequired && !state.profile;
     const isAdmin = Boolean(state.profile && state.profile.role === "admin");
+    const isRecruiter = Boolean(state.profile && state.profile.role === "recruiter");
+    const hideSidebar = routeName === "auth" || (isLockedGuest && routeName !== "team" && routeName !== "verify");
 
-    if (isLockedGuest) {
-      $("#nav-desktop").innerHTML = `
-        <a href="#/team" class="${activePath === "team" ? "active" : ""}">${svgIcon("users", 15)}<span>Our Team</span></a>`;
-      $("#nav-mobile").innerHTML = `
-        <a href="#/auth" class="${activePath === "auth" ? "active" : ""}">${svgIcon("lock", 14)}<span>بوابة الدخول والتسجيل</span></a>
-        <a href="#/team" class="${activePath === "team" ? "active" : ""}">${svgIcon("users", 14)}<span>Our Team</span></a>`;
-    } else {
-      const navItems = isAdmin
-        ? [
-            { path: "admin", label: "الإدارة", icon: "shield", isAdminTab: true },
-            { path: "dashboard", label: "لوحة التحكم", icon: "layout-dashboard" },
-            { path: "jobs", label: "الوظائف", icon: "briefcase" },
-            { path: "docs", label: "الأوراق الرسمية", icon: "landmark" },
-            { path: "learn", label: "الكورسات", icon: "play-circle" },
-            { path: "exams", label: "الاختبارات وQR", icon: "award" },
-            { path: "recruiter", label: "للشركات", icon: "building" },
-            { path: "team", label: "Our Team", icon: "users" },
-          ]
-        : NAV;
+    document.body.classList.toggle("no-sidebar", hideSidebar);
+    document.documentElement.classList.remove("sidebar-open");
 
-      const desk = navItems.map((n) => `
-        <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""} ${n.isAdminTab ? "nav-admin-link" : ""}">
-          ${svgIcon(n.icon, 15)}<span>${esc(n.label)}</span>
-        </a>`).join("");
-      $("#nav-desktop").innerHTML = desk;
+    // تحديث عنوان المسار (Breadcrumb) وأيقونات أزرار القائمة الجانبية
+    const bcTitle = $("#topbar-page-title");
+    if (bcTitle) bcTitle.textContent = PAGE_TITLES[routeName] || PAGE_TITLES[activePath] || "لوحة القيادة";
+    const mobBtn = $("#btn-mobile-sidebar");
+    if (mobBtn) mobBtn.innerHTML = svgIcon("menu", 19);
+    const colBtn = $("#btn-sidebar-collapse");
+    if (colBtn) colBtn.innerHTML = svgIcon("panel-right", 16);
 
-      const mobTail = state.profile
-        ? { path: "profile", label: "حسابي", icon: "user" }
-        : { path: "auth", label: "دخول", icon: "log-in" };
-      const mobExtras = [
-        ...(isAdmin ? [{ path: "cv", label: "الـ CV", icon: "file-text" }] : []),
-        { path: "ai", label: "المستشار الذكي", icon: "sparkles" },
-        { path: "companies", label: "الشركات", icon: "shield-check" },
-        { path: "trainings", label: "تدريبات مجانية", icon: "graduation-cap" },
-        mobTail,
-      ];
-      const mob = navItems.concat(mobExtras).map((n) => `
-        <a href="#/${n.path}" class="${activePath === n.path ? "active" : ""} ${n.isAdminTab ? "nav-admin-link" : ""}">
-          ${svgIcon(n.icon, 14)}<span>${esc(n.label)}</span>
-        </a>`).join("");
-      $("#nav-mobile").innerHTML = mob;
+    // بناء القائمة الجانبية المؤسسية (Enterprise Grouped Sidebar)
+    const sideNav = $("#sidebar-nav");
+    if (sideNav) {
+      if (isLockedGuest) {
+        sideNav.innerHTML = `
+          <div class="ent-nav-group">
+            <div class="ent-nav-group-label">الوصول العام</div>
+            <a href="#/auth" class="ent-nav-link ${routeName === "auth" ? "active" : ""}" title="بوابة الدخول والتسجيل">
+              ${svgIcon("lock", 17)}<span>بوابة الدخول والتسجيل</span>
+            </a>
+            <a href="#/team" class="ent-nav-link ${activePath === "team" ? "active" : ""}" title="Our Team">
+              ${svgIcon("users", 17)}<span>فريق التطوير (Our Team)</span>
+            </a>
+          </div>`;
+      } else {
+        const groups = [
+          {
+            label: "مساحة العمل الرئيسية",
+            items: [
+              { path: "dashboard", label: "لوحة القيادة الذكية", icon: "layout-dashboard" },
+              { path: "jobs", label: "سوق الوظائف الموثّقة", icon: "briefcase" },
+              { path: "docs", label: "دليل الأوراق الرسمية", icon: "landmark" },
+              { path: "ai", label: "المستشار الذكي AI", icon: "sparkles", badge: "AI" },
+            ],
+          },
+          {
+            label: "التأهيل والاعتماد المهني",
+            items: [
+              { path: "learn", label: "استوديو الكورسات", icon: "play-circle" },
+              { path: "exams", label: "الاختبارات وشهادات QR", icon: "award" },
+              { path: "cv", label: "منشئ الـ Basic ATS CV", icon: "file-text" },
+            ],
+          },
+          {
+            label: "بوابة المؤسسات والشركات",
+            items: [
+              { path: "recruiter", label: isRecruiter ? "إدارة وظائفي والمرشحين" : "بوابة الشركات (HR / ATS)", icon: "building" },
+              { path: "companies", label: "الشركات الموثّقة", icon: "shield-check" },
+              { path: "trainings", label: "التدريبات المجانية", icon: "graduation-cap" },
+            ],
+          },
+          {
+            label: "الإدارة والفريق",
+            items: [
+              ...(isAdmin ? [{ path: "admin", label: "مركز الإدارة والصلاحيات", icon: "shield", isAdminTab: true }] : []),
+              { path: "profile", label: "حسابي ومهاراتي", icon: "user" },
+              { path: "team", label: "فريق التطوير (Our Team)", icon: "users" },
+            ],
+          },
+        ];
+
+        sideNav.innerHTML = groups.map((g) => `
+          <div class="ent-nav-group">
+            <div class="ent-nav-group-label">${esc(g.label)}</div>
+            ${g.items.map((n) => {
+              const isAct = routeName === n.path || activePath === n.path;
+              return `
+                <a href="#/${n.path}" class="ent-nav-link ${isAct ? "active" : ""} ${n.isAdminTab ? "is-admin-link" : ""}" title="${esc(n.label)}" data-action="close-sidebar-nav">
+                  ${svgIcon(n.icon, 17)}
+                  <span>${esc(n.label)}</span>
+                  ${n.badge ? `<span class="ent-nav-badge">${esc(n.badge)}</span>` : ""}
+                </a>`;
+            }).join("")}
+          </div>`).join("");
+      }
+    }
+
+    // بطاقة المستخدم أسفل القائمة الجانبية
+    const sideFoot = $("#sidebar-user-foot");
+    if (sideFoot) {
+      if (state.profile) {
+        const roleTag = isAdmin ? "مدير النظام" : (isRecruiter ? "مسؤول توظيف" : "باحث عن عمل");
+        sideFoot.innerHTML = `
+          <a class="ent-side-user" href="${isAdmin ? "#/admin" : "#/profile"}" title="${esc(state.profile.full_name)}">
+            <span class="avatar-dot">${esc(initialsOf(state.profile.full_name))}</span>
+            <div class="ent-side-user-meta">
+              <b>${esc(state.profile.full_name)}</b>
+              <span>${esc(roleTag)}</span>
+            </div>
+          </a>`;
+      } else {
+        sideFoot.innerHTML = `
+          <a class="btn sm" style="width:100%" href="#/auth">
+            ${svgIcon("log-in", 15)}<span>تسجيل الدخول</span>
+          </a>`;
+      }
     }
 
     renderNotifBell();
@@ -754,9 +839,7 @@
     if (acc) {
       if (state.profile) {
         const firstName = (state.profile.full_name || "").split(" ")[0] || "حسابي";
-        const roleTag = state.profile.role === "admin"
-          ? "أدمن"
-          : (state.profile.role === "recruiter" ? "مسؤول توظيف" : "باحث عن عمل");
+        const roleTag = isAdmin ? "أدمن" : (isRecruiter ? "مسؤول توظيف" : "باحث عن عمل");
         acc.innerHTML = `
           <a class="profile-pill signed" href="${isAdmin ? "#/admin" : "#/profile"}">
             <span class="avatar-dot">${esc(initialsOf(state.profile.full_name))}</span>
@@ -7938,10 +8021,10 @@
   }
 
   function activeTabFor(name) {
-    if (name === "job" || name === "trainings" || name === "companies" || name === "company") return "jobs";
-    if (name === "docs" || name === "service") return "docs";
+    if (name === "job") return "jobs";
+    if (name === "company") return "companies";
+    if (name === "service") return "docs";
     if (name === "verify" || name === "ai-exam") return "exams";
-    if (name === "ai") return "ai";
     return views[name] ? name : "dashboard";
   }
 
@@ -8752,6 +8835,22 @@
       window.addEventListener("afterprint", cleanup);
       window.print();
       setTimeout(cleanup, 1500);
+      return;
+    }
+
+    if (action === "toggle-sidebar") {
+      document.documentElement.classList.toggle("sidebar-open");
+      return;
+    }
+
+    if (action === "close-sidebar" || action === "close-sidebar-nav") {
+      document.documentElement.classList.remove("sidebar-open");
+      return;
+    }
+
+    if (action === "toggle-sidebar-collapse") {
+      const next = document.documentElement.classList.toggle("sidebar-collapsed");
+      try { localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? "1" : "0"); } catch (e) {}
       return;
     }
 
