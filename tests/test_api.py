@@ -632,9 +632,10 @@ def test_platform_v2_jobs_courses_exams_qr_profiles_and_cv():
     assert jdata["count"] >= 2
     first_job = jdata["jobs"][0]
     assert first_job["career_id"] == "frontend"
-    assert len(first_job["platforms"]) >= 4
-    assert any(p["id"] == "wuzzuf" for p in first_job["platforms"])
-    assert any(p["id"] == "linkedin" for p in first_job["platforms"])
+    # لا نعرض روابط بحث عشوائية لمنصات خارجية (Wuzzuf/LinkedIn/Forasna/Bayt) — فقط البوابة الرسمية الموثّقة
+    assert len(first_job["platforms"]) >= 1
+    assert all(p["id"] == "company" for p in first_job["platforms"])
+    assert not any("wuzzuf.net/search" in p["url"] for p in first_job["platforms"])
     assert "openstreetmap.org" in first_job["map_embed_url"]
     assert "google.com/maps" in first_job["google_maps_url"]
 
@@ -867,15 +868,15 @@ def test_v3_non_tech_careers_jobs_and_zero_dead_end_search():
         ex = client.get(f"/api/exams/{expected_career}").json()
         assert ex["questions_count"] >= 5
 
-    # بحث بلا طريق مسدود (Zero Dead-End Dynamic Discovery) لمسمى غير مسجل
+    # الصدق التام عند عدم توفر مسمى معين: «غير متاح الآن» + 0 كروت منصات عشوائية + 3 بدائل قريبة
     dyn_res = client.get("/api/jobs", params={"q": "مهندس طاقة نووية"}).json()
     dyn = dyn_res["dynamic_opportunity"]
     assert dyn is not None
     assert dyn["title"] == "مهندس طاقة نووية"
-    assert len(dyn["platforms"]) >= 4
-    assert any(p["id"] == "wuzzuf" for p in dyn["platforms"])
-    assert any(p["id"] == "linkedin" for p in dyn["platforms"])
-    assert "يوتيوب" in dyn["note"] or "كورس" in dyn["youtube_course_query"]
+    assert dyn["available_now"] is False
+    assert dyn["status_label"] == "غير متاح الآن"
+    assert dyn["platforms"] == []
+    assert len(dyn["alternatives"]) == 3
 
 
 def test_v3_bookmarks_views_duplicate_apply_and_recruiter_pipeline_notifications():

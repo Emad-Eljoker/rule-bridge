@@ -53,52 +53,43 @@ APP_STATUS_LABELS = {
 }
 
 
+_UNVERIFIED_SEARCH_HOSTS = (
+    "wuzzuf.net/search",
+    "linkedin.com/jobs/search",
+    "forasna.com/",
+    "bayt.com/en/egypt/jobs/",
+)
+
+
+def _is_unverified_search_platform(item: Dict) -> bool:
+    """يرفض روابط البحث العشوائية التي لا تضمن وجود الإعلان فعليًا على المنصة."""
+    pid = str(item.get("id") or "").lower()
+    url = str(item.get("url") or "").lower()
+    if pid in {"wuzzuf", "linkedin", "forasna", "bayt"} and any(h in url for h in _UNVERIFIED_SEARCH_HOSTS):
+        return True
+    if any(h in url for h in _UNVERIFIED_SEARCH_HOSTS):
+        return True
+    return False
+
+
 def _build_platforms(title_en: str, title_ar: str, company_name: str, company_url: str) -> List[Dict]:
-    q_en = quote_plus(title_en or title_ar)
-    q_ar = quote_plus(title_ar or title_en)
-    platforms = []
-    if company_url:
+    """
+    يرجع فقط المنصات الموثّقة التي يتوفر عليها هذا الإعلان فعليًا (البوابة الرسمية للشركة/الجهة فقط).
+    لا يتم أبدًا توليد روابط بحث عشوائية لمنصات خارجية غير مؤكد وجود الوظيفة عليها!
+    """
+    platforms: List[Dict] = []
+    clean_url = (company_url or "").strip()
+    if clean_url.startswith(("http://", "https://")):
         platforms.append(
             {
                 "id": "company",
-                "name": company_name,
-                "label": f"الموقع الرسمي — {company_name}",
-                "kind": "رسمي مباشر",
-                "url": company_url,
+                "name": company_name or "البوابة الرسمية للجهة",
+                "label": f"بوابة التقديم الرسمية — {company_name or title_ar}",
+                "kind": "رابط رسمي مباشر وموثّق",
+                "verified_live": True,
+                "url": clean_url,
             }
         )
-    platforms.extend(
-        [
-            {
-                "id": "wuzzuf",
-                "name": "Wuzzuf Egypt",
-                "label": f"التقديم عبر Wuzzuf ({title_en or title_ar})",
-                "kind": "منصة توظيف مصرية",
-                "url": f"https://wuzzuf.net/search/jobs/?q={q_en}&a=hpb",
-            },
-            {
-                "id": "linkedin",
-                "name": "LinkedIn Egypt",
-                "label": f"وظائف LinkedIn في مصر ({title_en or title_ar})",
-                "kind": "شبكة مهنية عالمية",
-                "url": f"https://www.linkedin.com/jobs/search/?keywords={q_en}&location=Egypt",
-            },
-            {
-                "id": "forasna",
-                "name": "Forasna (فرصنا)",
-                "label": f"وظائف فرصنا ({title_ar})",
-                "kind": "منصة توظيف عربية",
-                "url": f"https://forasna.com/وظائف-خالية?query={q_ar}",
-            },
-            {
-                "id": "bayt",
-                "name": "Bayt.com",
-                "label": f"وظائف Bayt في مصر ({title_en or title_ar})",
-                "kind": "منصة توظيف إقليمية",
-                "url": f"https://www.bayt.com/en/egypt/jobs/{quote_plus((title_en or title_ar).lower().replace(' ', '-'))}-jobs/",
-            },
-        ]
-    )
     return platforms
 
 
@@ -881,7 +872,11 @@ def _format_job(
     applied_job_ids: Optional[Set[str]] = None,
 ) -> Dict:
     req_skills = json.loads(row.required_skills_json or "[]")
-    platforms = json.loads(row.platforms_json or "[]")
+    raw_platforms = json.loads(row.platforms_json or "[]")
+    # استبعاد أي روابط بحث عشوائية قديمة مخزنة في قواعد بيانات سابقة — نعرض فقط البوابات الرسمية الموثّقة
+    platforms = [p for p in raw_platforms if isinstance(p, dict) and not _is_unverified_search_platform(p)]
+    if not platforms and row.company_url:
+        platforms = _build_platforms(row.title_en, row.title, row.company_name, row.company_url)
     career = get_career(row.career_id)
     lat = float(row.lat or 30.0444)
     lng = float(row.lng or 31.2357)
@@ -1101,18 +1096,24 @@ def search_jobs(
     filtered.sort(key=lambda pair: (-pair[0], -(pair[1]["match_percent"] or 0), pair[1]["id"]))
     items = [item for _, item in filtered]
 
-    # اكتشاف ديناميكي بلا طريق مسدود (Zero Dead-Ends): إذا قلّت النتائج عن 2 لأي بحث مكتوب
+    # الصدق التام: إذا لم تتوفر أي وظيفة مطابقة حاليًا -> «غير متاح الآن» + بدائل قريبة (بدون أي كروت منصات بحث عشوائية!)
     dynamic_opportunity = None
     cleaned_q = (q or "").strip()
-    if cleaned_q and len(items) < 2:
+    if cleaned_q and len(items) == 0:
+        from .live_jobs import _heuristic_analyze_query
+
         closest_career = match_career(cleaned_q)
         suggested_career_id = closest_career["id"] if closest_career else "frontend"
+        hint = _heuristic_analyze_query(cleaned_q)
         dynamic_opportunity = {
             "title": cleaned_q,
-            "platforms": _build_platforms(cleaned_q, cleaned_q, "", ""),
+            "available_now": False,
+            "status_label": "غير متاح الآن",
+            "platforms": [],
+            "alternatives": hint.get("alternatives") or [],
             "youtube_course_query": f"{cleaned_q} كورس كامل بالعربي",
             "suggested_career_id": suggested_career_id,
-            "note": "لم يُنشر إعلان مباشر بهذا المسمى على المنصة اليوم — لكن جمعنا لك فورًا كل منصات التوظيف الحقيقية وكورسات اليوتيوب لهذا التخصص.",
+            "note": f"وظيفة «{cleaned_q}» غير متاحة الآن في الإعلانات الموثّقة — لا نعرض كروت منصات لا يوجد عليها الإعلان فعليًا. يمكنك تجربة البحث الحي الشامل بالـ AI أو اختيار مجال بديل قريب.",
         }
 
     # إحصائيات سريعة للفلاتر العلوية

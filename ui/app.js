@@ -942,7 +942,7 @@
         <div class="job-meta-row">
           <span>${svgIcon("map-pin", 14)} ${esc(j.city)}</span>
           <span>${svgIcon("eye", 14)} <span class="num">${views}</span> مشاهدة</span>
-          <span>${svgIcon("globe", 14)} ${(j.platforms || []).length} منصات</span>
+          <span>${svgIcon("shield-check", 14)} ${(j.platforms || []).length ? "بوابة رسمية موثّقة" : "تقديم مباشر على المنصة"}</span>
           <span>${svgIcon("play-circle", 14)} ${(j.required_skills || []).length} مهارات</span>
         </div>
         <p class="job-card-desc">${esc(j.description)}</p>
@@ -956,32 +956,44 @@
 
   function renderDynamicOpportunityCard(dyn) {
     if (!dyn) return "";
-    const platformsHtml = (dyn.platforms || []).map((p) => `
-      <a class="platform-card" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">
-        <b>${svgIcon("globe", 16)} ${esc(p.name)}</b>
-        <span>${esc(p.kind || "منصة توظيف حقيقية")}</span>
-        <span style="color:var(--ink-2);font-weight:700">${esc(p.label)}</span>
-        <span class="p-cta">${svgIcon("external-link", 14)} فتح البحث المباشر</span>
-      </a>`).join("");
+    const alts = Array.isArray(dyn.alternatives) ? dyn.alternatives : [];
+    const altsHtml = alts.length ? `
+      <div style="margin-top:14px">
+        <div style="font-weight:700;font-size:0.92rem;color:var(--ink);margin-bottom:8px;display:flex;align-items:center;gap:6px">
+          ${svgIcon("sparkles", 15)} <span>مجالات بديلة قريبة متاحة حاليًا:</span>
+        </div>
+        <div class="alt-fields-grid">
+          ${alts.map((a) => `
+            <a class="alt-field-btn" href="#/jobs?q=${encodeURIComponent(a.query || a.title_en)}" style="text-decoration:none;color:inherit">
+              <span class="chip info">${svgIcon("target", 12)} مجال بديل مقترح</span>
+              <b style="font-size:0.94rem;color:var(--ink)">${esc(a.title_ar || a.title_en)}</b>
+              <span class="small muted">${esc(a.reason_ar || "")}</span>
+              <span style="margin-top:auto;font-size:0.8rem;font-weight:700;color:var(--primary)">عرض الفرص المتاحة ←</span>
+            </a>`).join("")}
+        </div>
+      </div>` : "";
 
     return `
-      <section class="dynamic-opp-card">
-        <div class="dynamic-opp-head">
-          <div>
-            <span class="chip info" style="margin-bottom:8px">${svgIcon("sparkles", 13)} محرك البحث الذكي — بلا طريق مسدود</span>
-            <h2 style="margin:0;font-size:1.22rem;font-weight:700">منصات التوظيف الحقيقية وكورسات يوتيوب لـ «${esc(dyn.title)}»</h2>
-            <p class="small muted" style="margin:4px 0 0">${esc(dyn.note)}</p>
+      <section class="card" style="border:1.5px solid #fde68a;background:#fffdf5">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div style="display:flex;align-items:flex-start;gap:12px;flex:1 1 320px">
+            <span class="ico-badge warn">${svgIcon("alert-triangle", 20)}</span>
+            <div>
+              <span class="chip warn" style="margin-bottom:6px">${esc(dyn.status_label || "غير متاح الآن")}</span>
+              <h2 style="margin:0;font-size:1.18rem;font-weight:700">«${esc(dyn.title)}» — غير متاح الآن في الإعلانات الموثّقة</h2>
+              <p class="small muted" style="margin:5px 0 0;line-height:1.6">${esc(dyn.note)}</p>
+            </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn teal sm" href="#/learn?custom=${encodeURIComponent(dyn.title)}">
-              ${svgIcon("play-circle", 16)} شغّل كورسات يوتيوب لهذا التخصص على المنصة
-            </a>
-            <a class="btn soft sm" href="#/cv?career=${encodeURIComponent(dyn.suggested_career_id || "frontend")}">
-              ${svgIcon("file-text", 15)} أنشئ CV جاهز
-            </a>
+            <button type="button" class="btn sm" data-action="launch-live-from-jobs" data-query="${esc(dyn.title)}">
+              ${svgIcon("search", 15)} بحث حي بالـ AI في المنصات العالمية
+            </button>
+            <button type="button" class="btn teal sm" data-action="launch-ai-course-for-query" data-query="${esc(dyn.title)}">
+              ${svgIcon("play-circle", 15)} كورس تأهيلي بالـ AI
+            </button>
           </div>
         </div>
-        <div class="platforms-grid">${platformsHtml}</div>
+        ${altsHtml}
       </section>`;
   }
 
@@ -5075,8 +5087,8 @@
 
     return `
       <section class="hero-box">
-        <h1>سوق الوظائف والتدريبات المتاحة في مصر</h1>
-        <p>ابحث بأي مسمى وظيفي (تقني أو إداري أو مالي أو هندسي) — وحتى لو لم يُنشر اليوم، يجهّز لك النظام فورًا منصات التوظيف الحقيقية وكورسات يوتيوب على المنصة.</p>
+        <h1>سوق الوظائف والتدريبات الموثّقة في مصر</h1>
+        <p>نعرض فقط الوظائف والتدريبات المنشورة والموثّقة فعليًا — وإذا لم يتوفر إعلان لمسمى معين نوضح بصدق أنه «غير متاح الآن» ونقترح لك بدائل قريبة أو كورس تأهيلي بالـ AI.</p>
         <form class="hero-search" id="jobs-search-form">
           <input id="jobs-search-input" type="search" value="${esc(q)}"
                  placeholder="ابحث عن أي وظيفة… Frontend dev، محاسب، مصمم جرافيك، مهندس مدني، Video Editor، شغل أونلاين" />
@@ -5147,12 +5159,13 @@
     const qs = state.profile ? "?profile_id=" + encodeURIComponent(state.profile.id) : "";
     const j = await api("/api/jobs/" + encodeURIComponent(jobId) + qs);
 
-    const platformsHtml = (j.platforms || []).map((p) => `
+    const verifiedPlatforms = (j.platforms || []).filter((p) => p && safeUrl(p.url));
+    const platformsHtml = verifiedPlatforms.map((p) => `
       <a class="platform-card" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">
-        <b>${svgIcon("globe", 16)} ${esc(p.name)}</b>
-        <span>${esc(p.kind || "منصة توظيف")}</span>
+        <b>${svgIcon("shield-check", 16)} ${esc(p.name)}</b>
+        <span>${esc(p.kind || "رابط رسمي مباشر وموثّق")}</span>
         <span style="color:var(--ink-2);font-weight:600">${esc(p.label)}</span>
-        <span class="p-cta">${svgIcon("external-link", 14)} فتح المنصة للتقديم</span>
+        <span class="p-cta">${svgIcon("external-link", 14)} فتح البوابة الرسمية للتقديم</span>
       </a>`).join("");
 
     const pwdBanner = j.is_pwd_friendly && j.pwd_support_note ? `
@@ -5257,11 +5270,24 @@
 
       <section class="card">
         <div class="card-head">
-          <h2>${svgIcon("globe", 19)} 1) المنصات المتاحة للتقديم على هذه الوظيفة</h2>
+          <h2>${svgIcon("shield-check", 19)} 1) بوابة التقديم الرسمية الموثّقة لهذه الفرصة</h2>
           <span class="spacer"></span>
-          <span class="chip info">روابط مباشرة حقيقية</span>
+          <span class="chip ok">متوفرة فعليًا فقط (بدون روابط بحث عشوائية)</span>
         </div>
-        <div class="platforms-grid">${platformsHtml}</div>
+        <div class="platforms-grid">
+          <div class="platform-card" style="border-color:#93c5fd;background:#f8fbff">
+            <b>${svgIcon("briefcase", 16)} RULE BRIDGE — تقديم مباشر داخل المنصة</b>
+            <span>إعلان موثّق ونشط حاليًا</span>
+            <span style="color:var(--ink-2);font-weight:600">تقديم فوري ببياناتك مع إرفاق شهادة الـ QR ومتابعة حالة الطلب ومسوغات التعيين</span>
+            ${j.is_active && !j.already_applied
+              ? `<button type="button" class="btn xs ok" style="margin-top:6px;align-self:flex-start" data-action="open-apply-modal" data-job-id="${esc(j.id)}" data-job-title="${esc(j.title)}">${svgIcon("send", 13)} تقديم الآن</button>`
+              : `<span class="p-cta">${j.already_applied ? "تم التقديم بالفعل" : "التقديم مغلق حاليًا"}</span>`}
+          </div>
+          ${platformsHtml}
+        </div>
+        <div class="small muted" style="margin-top:10px">
+          ${svgIcon("info", 13)} نعرض فقط البوابات الرسمية والمنصات التي يتوفر عليها هذا الإعلان فعليًا — لا نعرض كروت Wuzzuf أو LinkedIn أو غيرها ما لم يكن الإعلان منشورًا عليها بالفعل.
+        </div>
       </section>
 
       <section class="card">
@@ -9062,6 +9088,18 @@
     if (action === "launch-ai-course-for-query") {
       const q = (target.dataset.query || "").trim();
       if (q) runAiCourseRoadmap(q, [], state.ws.lastCourseLevel);
+      return;
+    }
+
+    if (action === "launch-live-from-jobs") {
+      const q = (target.dataset.query || "").trim();
+      if (q) {
+        state.ws.seekerIntent = "jobs";
+        state.ws.lastJobQuery = q;
+        saveWorkspaceState();
+        location.hash = "#/dashboard";
+        setTimeout(() => runLiveVerifiedJobSearch(q, false), 60);
+      }
       return;
     }
 
