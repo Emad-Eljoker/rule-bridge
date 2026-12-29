@@ -38,6 +38,8 @@ from .ai_engine import (
     GEMINI_INTERACTIONS_URL,
     _extract_gemini_steps,
     get_gemini_runtime_credentials,
+    get_gemini_runtime_key_pool,
+    mark_gemini_key_cooldown,
     mark_gemini_model_cooldown,
     strip_emojis,
 )
@@ -1259,8 +1261,8 @@ def create_nova_live_session(
     last_jobs: Optional[List[Dict[str, Any]]] = None,
     active_exam_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    api_key, _ = get_gemini_runtime_credentials()
-    if not api_key:
+    key_pool, _ = get_gemini_runtime_key_pool()
+    if not key_pool:
         raise HTTPException(
             status_code=503,
             detail="مفتاح Gemini API غير مضبوط حاليًا — يمكنك المتابعة عبر المحادثة النصية.",
@@ -1276,7 +1278,6 @@ def create_nova_live_session(
         for_live_voice=True,
     )
 
-    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     create_payload: Dict[str, Any] = {
         "model": GEMINI_LIVE_MODEL,
         "store": False,
@@ -1288,34 +1289,73 @@ def create_nova_live_session(
         },
     }
 
-    try:
-        with httpx.Client(timeout=15.0) as client:
-            r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=create_payload)
-            if r1.status_code != 200:
-                fallback_payload = dict(create_payload)
-                fallback_payload["generation_config"] = {
-                    "thinking_level": "minimal",
-                    "speech_config": [{"voice": "Fola", "language": "ar-EG"}],
-                }
-                r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
+    interaction_id = ""
+    tok_data: Dict[str, Any] = {}
+    auth_token = ""
+    last_status = 502
+    last_exc_name = ""
+
+    for active_key in key_pool:
+        headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=create_payload)
+                last_status = r1.status_code
+                if r1.status_code == 400:
+                    # قد يكون الصوت المختار غير متاح، نجرب صوت Fola الافتراضي على نفس المفتاح
+                    fallback_payload = dict(create_payload)
+                    fallback_payload["generation_config"] = {
+                        "thinking_level": "minimal",
+                        "speech_config": [{"voice": "Fola", "language": "ar-EG"}],
+                    }
+                    r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
+                    last_status = r1.status_code
+
+                if r1.status_code in {401, 403}:
+                    mark_gemini_key_cooldown(active_key, 300.0)
+                    continue
+                if r1.status_code == 429:
+                    mark_gemini_key_cooldown(active_key, 90.0)
+                    continue
                 if r1.status_code != 200:
-                    raise HTTPException(status_code=502, detail=f"تعذر بدء جلسة Gemini Live حاليًا (HTTP {r1.status_code}).")
+                    mark_gemini_key_cooldown(active_key, 45.0)
+                    continue
 
-            interaction_id = str(r1.json().get("id") or "").strip()
-            if not interaction_id:
-                raise HTTPException(status_code=502, detail="لم يُرجع Gemini معرّف جلسة صالحًا.")
+                interaction_id = str(r1.json().get("id") or "").strip()
+                if not interaction_id:
+                    continue
 
-            r2 = client.post(f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}/auth_tokens", headers=headers, json={})
-            if r2.status_code != 200:
-                raise HTTPException(status_code=502, detail=f"تعذر إصدار توكن الاتصال الصوتي الآمن (HTTP {r2.status_code}).")
-            tok_data = r2.json()
-            auth_token = str(tok_data.get("auth_token") or "").strip()
-            if not auth_token:
-                raise HTTPException(status_code=502, detail="لم يُرجع Gemini توكن الجلسة الصوتية.")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"تعذر الاتصال بخادم Gemini Live: {type(exc).__name__}")
+                r2 = client.post(f"{GEMINI_V1BETA_INTERACTIONS_URL}/{interaction_id}/auth_tokens", headers=headers, json={})
+                last_status = r2.status_code
+                if r2.status_code in {401, 403}:
+                    mark_gemini_key_cooldown(active_key, 300.0)
+                    interaction_id = ""
+                    continue
+                if r2.status_code == 429:
+                    mark_gemini_key_cooldown(active_key, 90.0)
+                    interaction_id = ""
+                    continue
+                if r2.status_code != 200:
+                    mark_gemini_key_cooldown(active_key, 45.0)
+                    interaction_id = ""
+                    continue
+
+                tok_data = r2.json()
+                auth_token = str(tok_data.get("auth_token") or "").strip()
+                if auth_token:
+                    break
+        except Exception as exc:
+            last_exc_name = type(exc).__name__
+            mark_gemini_key_cooldown(active_key, 30.0)
+            continue
+
+    if not interaction_id or not auth_token:
+        detail = (
+            f"تعذر بدء جلسة Gemini Live حاليًا (HTTP {last_status})."
+            if not last_exc_name
+            else f"تعذر الاتصال بخادم Gemini Live: {last_exc_name}"
+        )
+        raise HTTPException(status_code=502, detail=detail)
 
     greeting_trigger = (
         f"رحّب بالمستخدم «{fname}» الآن بصوتك المصري الودود في جملتين قصيرتين فقط: "
@@ -1355,53 +1395,60 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
         _TTS_CACHE.move_to_end(cache_key)
         return cached
 
-    api_key, _ = get_gemini_runtime_credentials()
-    if not api_key:
+    key_pool, _ = get_gemini_runtime_key_pool()
+    if not key_pool:
         raise HTTPException(status_code=503, detail="مفتاح Gemini API غير متاح لتوليد الصوت.")
 
-    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     style_hint = "warm, natural, friendly Egyptian Arabic recruiter speaking clearly and conversationally"
 
     last_status = 502
-    for tts_model in GEMINI_TTS_MODELS:
-        payload = {
-            "model": tts_model,
-            "store": False,
-            "input": [
-                {
-                    "type": "user_input",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": clean,
-                            "annotations": [{"type": "speech_metadata", "style": style_hint}],
-                        }
-                    ],
-                }
-            ],
-            "response_format": {"type": "audio"},
-            "generation_config": {"speech_config": [{"voice": v_meta["id"]}]},
-        }
-        try:
-            with httpx.Client(timeout=18.0) as client:
-                resp = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=payload)
-                last_status = resp.status_code
-                if resp.status_code != 200:
-                    continue
-                data = resp.json()
-                for step in reversed(data.get("steps") or []):
-                    if not isinstance(step, dict):
+    for active_key in key_pool:
+        headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
+        for tts_model in GEMINI_TTS_MODELS:
+            payload = {
+                "model": tts_model,
+                "store": False,
+                "input": [
+                    {
+                        "type": "user_input",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": clean,
+                                "annotations": [{"type": "speech_metadata", "style": style_hint}],
+                            }
+                        ],
+                    }
+                ],
+                "response_format": {"type": "audio"},
+                "generation_config": {"speech_config": [{"voice": v_meta["id"]}]},
+            }
+            try:
+                with httpx.Client(timeout=18.0) as client:
+                    resp = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=payload)
+                    last_status = resp.status_code
+                    if resp.status_code in {401, 403}:
+                        mark_gemini_key_cooldown(active_key, 300.0)
+                        break
+                    if resp.status_code == 429:
+                        mark_gemini_key_cooldown(active_key, 90.0)
+                        break
+                    if resp.status_code != 200:
                         continue
-                    for part in reversed(step.get("content") or []):
-                        if isinstance(part, dict) and part.get("type") == "audio" and part.get("data"):
-                            raw_audio = base64.b64decode(part["data"])
-                            mime = str(part.get("mime_type") or "audio/wav")
-                            if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
-                                _TTS_CACHE.popitem(last=False)
-                            _TTS_CACHE[cache_key] = (raw_audio, mime)
-                            return raw_audio, mime
-        except Exception:
-            continue
+                    data = resp.json()
+                    for step in reversed(data.get("steps") or []):
+                        if not isinstance(step, dict):
+                            continue
+                        for part in reversed(step.get("content") or []):
+                            if isinstance(part, dict) and part.get("type") == "audio" and part.get("data"):
+                                raw_audio = base64.b64decode(part["data"])
+                                mime = str(part.get("mime_type") or "audio/wav")
+                                if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
+                                    _TTS_CACHE.popitem(last=False)
+                                _TTS_CACHE[cache_key] = (raw_audio, mime)
+                                return raw_audio, mime
+            except Exception:
+                continue
 
     raise HTTPException(status_code=502, detail=f"تعذر توليد الصوت البشري من Gemini حاليًا (HTTP {last_status}).")
 
@@ -1421,8 +1468,8 @@ def _call_direct_gemini_agent(
     verify_origin: Optional[str],
     current_user: Optional[UserProfile],
 ) -> Optional[Dict[str, Any]]:
-    api_key, cascade = get_gemini_runtime_credentials()
-    if not api_key or not cascade:
+    key_pool, cascade = get_gemini_runtime_key_pool()
+    if not key_pool or not cascade:
         return None
 
     preferred = []
@@ -1452,154 +1499,158 @@ def _call_direct_gemini_agent(
     else:
         user_input = message
 
-    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
-
-    for model_name in preferred[:3]:
-        req_timeout = 18.0 if "flash-lite" in model_name else 7.0
-        gen_cfg = {"thinking_level": "minimal"} if model_name == "gemini-3.5-flash-lite" else None
-        try:
-            with httpx.Client(timeout=req_timeout) as client:
-                body1: Dict[str, Any] = {
-                    "model": model_name,
-                    "system_instruction": sys_inst,
-                    "input": user_input,
-                    "tools": NOVA_TOOLS,
-                    "store": True,
-                }
-                if gen_cfg:
-                    body1["generation_config"] = gen_cfg
-                r1 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body1)
-                if r1.status_code in {429, 500, 502, 503, 504}:
-                    mark_gemini_model_cooldown(model_name, 120.0)
-                    continue
-                if r1.status_code in {401, 403}:
-                    return None
-                if r1.status_code != 200:
-                    continue
-
-                d1 = r1.json()
-                steps1 = d1.get("steps") or []
-                fcs = [s for s in steps1 if isinstance(s, dict) and s.get("type") == "function_call"]
-
-                if not fcs:
-                    reply_raw, _ = _extract_gemini_steps(d1)
-                    reply_clean = strip_emojis(reply_raw).strip()
-                    if not reply_clean:
+    for active_key in key_pool:
+        headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
+        for model_name in preferred[:3]:
+            req_timeout = 18.0 if "flash-lite" in model_name else 7.0
+            gen_cfg = {"thinking_level": "minimal"} if model_name == "gemini-3.5-flash-lite" else None
+            try:
+                with httpx.Client(timeout=req_timeout) as client:
+                    body1: Dict[str, Any] = {
+                        "model": model_name,
+                        "system_instruction": sys_inst,
+                        "input": user_input,
+                        "tools": NOVA_TOOLS,
+                        "store": True,
+                    }
+                    if gen_cfg:
+                        body1["generation_config"] = gen_cfg
+                    r1 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body1)
+                    if r1.status_code in {401, 403}:
+                        mark_gemini_key_cooldown(active_key, 300.0)
+                        break
+                    if r1.status_code == 429:
+                        mark_gemini_key_cooldown(active_key, 90.0)
+                        break
+                    if r1.status_code in {500, 502, 503, 504}:
+                        mark_gemini_model_cooldown(model_name, 120.0)
                         continue
+                    if r1.status_code != 200:
+                        continue
+
+                    d1 = r1.json()
+                    steps1 = d1.get("steps") or []
+                    fcs = [s for s in steps1 if isinstance(s, dict) and s.get("type") == "function_call"]
+
+                    if not fcs:
+                        reply_raw, _ = _extract_gemini_steps(d1)
+                        reply_clean = strip_emojis(reply_raw).strip()
+                        if not reply_clean:
+                            continue
+                        return {
+                            "engine": "gemini_direct",
+                            "model": model_name,
+                            "intent": "conversation",
+                            "mood": "happy" if any(w in reply_clean for w in ("أهلاً", "أهلا", "ممتاز", "رائع", "مبروك")) else "idle",
+                            "reply_text": reply_clean,
+                            "speech_text": _clean_for_speech(reply_clean),
+                            "jobs": [],
+                            "action": None,
+                            "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "حضّرني للإنترفيو", "ورق كعب العمل"],
+                        }
+
+                    merged_ui: Dict[str, Any] = {
+                        "intent": "conversation",
+                        "mood": "happy",
+                        "jobs": [],
+                        "action": None,
+                        "suggestions": [],
+                    }
+                    fn_results_input: List[Dict[str, Any]] = []
+                    cur_jobs = list(last_jobs)
+                    cur_exam_id = active_exam_id
+
+                    for fc in fcs[:3]:
+                        fc_id = str(fc.get("id") or "")
+                        fc_name = str(fc.get("name") or "")
+                        fc_args = fc.get("arguments") if isinstance(fc.get("arguments"), dict) else {}
+                        exec_out = execute_nova_tool(
+                            db,
+                            tool_name=fc_name,
+                            arguments=fc_args,
+                            last_jobs=cur_jobs,
+                            active_exam_id=cur_exam_id,
+                            verify_origin=verify_origin,
+                            current_user=current_user,
+                        )
+                        ui_p = exec_out.get("ui_payload") or {}
+                        if ui_p.get("jobs"):
+                            cur_jobs = ui_p["jobs"]
+                            merged_ui["jobs"] = ui_p["jobs"]
+                        if "active_exam_id" in ui_p:
+                            cur_exam_id = ui_p["active_exam_id"]
+                            merged_ui["active_exam_id"] = ui_p["active_exam_id"]
+                        for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam", "team_members"):
+                            if ui_p.get(k) is not None:
+                                merged_ui[k] = ui_p[k]
+                        if ui_p.get("suggestions"):
+                            merged_ui["suggestions"] = ui_p["suggestions"]
+
+                        fn_results_input.append(
+                            {
+                                "type": "function_result",
+                                "call_id": fc_id,
+                                "name": fc_name,
+                                "result": json.dumps(exec_out.get("tool_result") or {}, ensure_ascii=False),
+                            }
+                        )
+
+                    body2: Dict[str, Any] = {
+                        "model": model_name,
+                        "previous_interaction_id": d1.get("id"),
+                        "system_instruction": sys_inst,
+                        "tools": NOVA_TOOLS,
+                        "input": fn_results_input,
+                        "store": False,
+                    }
+                    if gen_cfg:
+                        body2["generation_config"] = gen_cfg
+                    r2 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body2)
+                    reply_clean = ""
+                    if r2.status_code == 200:
+                        reply_raw, _ = _extract_gemini_steps(r2.json())
+                        reply_clean = strip_emojis(reply_raw).strip()
+
+                    if not reply_clean:
+                        if merged_ui.get("voice_exam"):
+                            ve = merged_ui["voice_exam"]
+                            if ve.get("status") == "completed" and ve.get("certificate"):
+                                c = ve["certificate"]
+                                reply_clean = f"ألف مبروك! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وكود شهادتك الموثّقة بـ QR هو {c['cert_code']}!"
+                            elif ve.get("current_question"):
+                                cq = ve["current_question"]
+                                reply_clean = f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
+                        elif merged_ui.get("applied_application"):
+                            ap = merged_ui["applied_application"]
+                            reply_clean = f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
+                        elif merged_ui.get("jobs"):
+                            top = merged_ui["jobs"][0]
+                            reply_clean = f"لقيتلك وظيفة مناسبة جدًا: {top['title']} منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
+                        else:
+                            reply_clean = "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
+
                     return {
                         "engine": "gemini_direct",
                         "model": model_name,
-                        "intent": "conversation",
-                        "mood": "happy" if any(w in reply_clean for w in ("أهلاً", "أهلا", "ممتاز", "رائع", "مبروك")) else "idle",
+                        "intent": merged_ui.get("intent", "conversation"),
+                        "mood": merged_ui.get("mood", "happy"),
                         "reply_text": reply_clean,
                         "speech_text": _clean_for_speech(reply_clean),
-                        "jobs": [],
-                        "action": None,
-                        "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "حضّرني للإنترفيو", "ورق كعب العمل"],
+                        "jobs": merged_ui.get("jobs", []),
+                        "voice_exam": merged_ui.get("voice_exam"),
+                        "team_members": merged_ui.get("team_members"),
+                        "active_exam_id": merged_ui.get("active_exam_id", cur_exam_id),
+                        "official_doc": merged_ui.get("official_doc"),
+                        "applied_application": merged_ui.get("applied_application"),
+                        "alternatives": merged_ui.get("alternatives"),
+                        "action": merged_ui.get("action"),
+                        "suggestions": merged_ui.get("suggestions") or ["اعرض وظائف أخرى", "بناء Basic ATS CV"],
                     }
-
-                merged_ui: Dict[str, Any] = {
-                    "intent": "conversation",
-                    "mood": "happy",
-                    "jobs": [],
-                    "action": None,
-                    "suggestions": [],
-                }
-                fn_results_input: List[Dict[str, Any]] = []
-                cur_jobs = list(last_jobs)
-                cur_exam_id = active_exam_id
-
-                for fc in fcs[:3]:
-                    fc_id = str(fc.get("id") or "")
-                    fc_name = str(fc.get("name") or "")
-                    fc_args = fc.get("arguments") if isinstance(fc.get("arguments"), dict) else {}
-                    exec_out = execute_nova_tool(
-                        db,
-                        tool_name=fc_name,
-                        arguments=fc_args,
-                        last_jobs=cur_jobs,
-                        active_exam_id=cur_exam_id,
-                        verify_origin=verify_origin,
-                        current_user=current_user,
-                    )
-                    ui_p = exec_out.get("ui_payload") or {}
-                    if ui_p.get("jobs"):
-                        cur_jobs = ui_p["jobs"]
-                        merged_ui["jobs"] = ui_p["jobs"]
-                    if "active_exam_id" in ui_p:
-                        cur_exam_id = ui_p["active_exam_id"]
-                        merged_ui["active_exam_id"] = ui_p["active_exam_id"]
-                    for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam", "team_members"):
-                        if ui_p.get(k) is not None:
-                            merged_ui[k] = ui_p[k]
-                    if ui_p.get("suggestions"):
-                        merged_ui["suggestions"] = ui_p["suggestions"]
-
-                    fn_results_input.append(
-                        {
-                            "type": "function_result",
-                            "call_id": fc_id,
-                            "name": fc_name,
-                            "result": json.dumps(exec_out.get("tool_result") or {}, ensure_ascii=False),
-                        }
-                    )
-
-                body2: Dict[str, Any] = {
-                    "model": model_name,
-                    "previous_interaction_id": d1.get("id"),
-                    "system_instruction": sys_inst,
-                    "tools": NOVA_TOOLS,
-                    "input": fn_results_input,
-                    "store": False,
-                }
-                if gen_cfg:
-                    body2["generation_config"] = gen_cfg
-                r2 = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=body2)
-                reply_clean = ""
-                if r2.status_code == 200:
-                    reply_raw, _ = _extract_gemini_steps(r2.json())
-                    reply_clean = strip_emojis(reply_raw).strip()
-
-                if not reply_clean:
-                    if merged_ui.get("voice_exam"):
-                        ve = merged_ui["voice_exam"]
-                        if ve.get("status") == "completed" and ve.get("certificate"):
-                            c = ve["certificate"]
-                            reply_clean = f"ألف مبروك! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وكود شهادتك الموثّقة بـ QR هو {c['cert_code']}!"
-                        elif ve.get("current_question"):
-                            cq = ve["current_question"]
-                            reply_clean = f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
-                    elif merged_ui.get("applied_application"):
-                        ap = merged_ui["applied_application"]
-                        reply_clean = f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
-                    elif merged_ui.get("jobs"):
-                        top = merged_ui["jobs"][0]
-                        reply_clean = f"لقيتلك وظيفة مناسبة جدًا: {top['title']} منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
-                    else:
-                        reply_clean = "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
-
-                return {
-                    "engine": "gemini_direct",
-                    "model": model_name,
-                    "intent": merged_ui.get("intent", "conversation"),
-                    "mood": merged_ui.get("mood", "happy"),
-                    "reply_text": reply_clean,
-                    "speech_text": _clean_for_speech(reply_clean),
-                    "jobs": merged_ui.get("jobs", []),
-                    "voice_exam": merged_ui.get("voice_exam"),
-                    "team_members": merged_ui.get("team_members"),
-                    "active_exam_id": merged_ui.get("active_exam_id", cur_exam_id),
-                    "official_doc": merged_ui.get("official_doc"),
-                    "applied_application": merged_ui.get("applied_application"),
-                    "alternatives": merged_ui.get("alternatives"),
-                    "action": merged_ui.get("action"),
-                    "suggestions": merged_ui.get("suggestions") or ["اعرض وظائف أخرى", "بناء Basic ATS CV"],
-                }
-        except httpx.TimeoutException:
-            mark_gemini_model_cooldown(model_name, 60.0)
-            continue
-        except Exception:
-            continue
+            except httpx.TimeoutException:
+                mark_gemini_model_cooldown(model_name, 60.0)
+                continue
+            except Exception:
+                continue
 
     return None
 

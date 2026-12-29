@@ -718,7 +718,7 @@ class AIAskIn(BaseModel):
 
 class AIConfigUpdateIn(BaseModel):
     provider: Optional[AIProviderCode] = None
-    gemini_api_key: Optional[str] = Field(default=None, max_length=300)
+    gemini_api_key: Optional[str] = Field(default=None, max_length=1200)
     clear_gemini_key: bool = False
     gemini_model: Optional[str] = Field(default=None, max_length=80)
     use_google_search: Optional[bool] = None
@@ -732,7 +732,7 @@ class AIConfigUpdateIn(BaseModel):
 
 class AITestIn(BaseModel):
     provider: Optional[AIProviderCode] = None
-    gemini_api_key: Optional[str] = Field(default=None, max_length=300)
+    gemini_api_key: Optional[str] = Field(default=None, max_length=1200)
     gemini_model: Optional[str] = Field(default=None, max_length=80)
     openai_base_url: Optional[str] = Field(default=None, max_length=300)
     openai_api_key: Optional[str] = Field(default=None, max_length=300)

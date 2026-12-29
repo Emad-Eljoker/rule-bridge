@@ -2802,5 +2802,97 @@ def test_v63_blind_voice_exam_qr_cert_and_auto_attach_apply():
     assert {"م. عماد ناجي", "شذى محمد", "ريتاج عيد", "جنات محمد", "ملك حماده"}.issubset(names_ar)
 
 
+def test_v64_gemini_multi_key_failover_rotation(monkeypatch, tmp_path):
+    import base64 as _b64
+    import httpx
+    from api.db import SessionLocal
+    from api.services import ai_engine, nova
+
+    monkeypatch.setattr(ai_engine, "CONFIG_PATH", tmp_path / "ai_config.json")
+    for env_k in ("GEMINI_API_KEYS", "GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_BACKUP", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(env_k, raising=False)
+    ai_engine.clear_ai_runtime_caches()
+    nova._TTS_CACHE.clear()
+
+    pro_key = "AQ.MockProKeyPrimary1111"
+    backup_key = "AQ.MockBackupKeySecondary2222"
+    monkeypatch.setenv("GEMINI_API_KEYS", f"{pro_key}, {backup_key}")
+
+    st = ai_engine.get_ai_status(check_ollama=False)
+    assert st["gemini_configured"] is True
+    assert st["gemini_key_count"] == 2
+    assert st["gemini_multi_key_enabled"] is True
+    assert st["gemini_key_preview"] == "AQ.M...1111"
+    assert pro_key not in str(st)
+    assert backup_key not in str(st)
+
+    seen_keys = []
+
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            k = (headers or {}).get("x-goog-api-key", "")
+            seen_keys.append((url, k))
+            # محاكاة انتهاء حصة المفتاح الأول (429) ليتحول تلقائيًا إلى المفتاح الثاني!
+            if k == pro_key:
+                return _FakeResp(429, {"error": {"message": "RESOURCE_EXHAUSTED"}})
+            if url.endswith("/auth_tokens"):
+                return _FakeResp(200, {"auth_token": "ephem_tok_backup_ok", "expires_at": "2030-01-01T00:00:00Z"})
+            if (json or {}).get("response_format", {}).get("type") == "audio":
+                return _FakeResp(
+                    200,
+                    {
+                        "steps": [
+                            {
+                                "content": [
+                                    {
+                                        "type": "audio",
+                                        "mime_type": "audio/wav",
+                                        "data": _b64.b64encode(b"RIFFWAVE").decode("ascii"),
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                )
+            return _FakeResp(200, {"id": "inter_backup_live_1"})
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+
+    # 1) جلسة Gemini Live الصوتية تنتقل تلقائيًا للمفتاح الاحتياطي عند 429 بدون أي خطأ للمستخدم
+    with SessionLocal() as db:
+        live_out = nova.create_nova_live_session(db, voice_gender="male")
+    assert live_out["interaction_id"] == "inter_backup_live_1"
+    assert live_out["auth_token"] == "ephem_tok_backup_ok"
+    assert any(k == pro_key for _, k in seen_keys)
+    assert any(k == backup_key for _, k in seen_keys)
+
+    # 2) الآن المفتاح الأول في فترة تهدئة، فالطلب التالي (TTS) يذهب مباشرة للمفتاح الثاني السليم فورًا!
+    pool_after, _ = ai_engine.get_gemini_runtime_key_pool()
+    assert pool_after[0] == backup_key
+    raw_audio, mime = nova.synthesize_nova_tts("أهلا بيك يا عماد في رول بريدج", voice_gender="male")
+    assert raw_audio == b"RIFFWAVE"
+    assert mime == "audio/wav"
+
+    ai_engine.clear_ai_runtime_caches()
+
+
+
 
 

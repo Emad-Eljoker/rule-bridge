@@ -206,9 +206,10 @@ _AI_RESPONSE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _AI_CACHE_TTL_SECONDS = 1800.0
 _AI_CACHE_MAX_ITEMS = 256
 
-# تهدئة مؤقتة لأداة google_search عند تجاوز حصة الباقة المجانية (10 دقائق)
+# تهدئة مؤقتة لأداة google_search والموديلات والمفاتيح عند تجاوز الحصة (429/503)
 _SEARCH_TOOL_COOLDOWN_UNTIL: float = 0.0
 _MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+_KEY_COOLDOWN_UNTIL: Dict[str, float] = {}
 
 # محدد سرعة خفيف لكل IP لحماية مفتاح الـ AI بعد النشر (30 طلبًا حيًا / دقيقة)
 _IP_RATE_BUCKETS: Dict[str, Deque[float]] = {}
@@ -216,27 +217,79 @@ _RATE_LIMIT_WINDOW_SEC = 60.0
 _RATE_LIMIT_MAX_CALLS = 30
 
 
+def _key_fingerprint(api_key: str) -> str:
+    return hashlib.sha256((api_key or "").strip().encode("utf-8")).hexdigest()[:12]
+
+
+def parse_gemini_api_keys(*raw_values: Any) -> List[str]:
+    """يستخرج قائمة مفاتيح Gemini API مرتّبة بالأولوية بدون تكرار (يدعم الفاصلة أو السطر الجديد)."""
+    keys: List[str] = []
+    seen: Set[str] = set()
+    for val in raw_values:
+        if not val:
+            continue
+        if isinstance(val, (list, tuple)):
+            parts = [str(x) for x in val]
+        else:
+            parts = re.split(r"[\s,;]+", str(val).strip())
+        for part in parts:
+            cleaned = part.strip().strip('"').strip("'")
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                keys.append(cleaned)
+    return keys
+
+
 def clear_ai_runtime_caches() -> None:
-    """يمسح الكاش المؤقت للاستجابات وأداة البحث عند تغيير الإعدادات."""
+    """يمسح الكاش المؤقت للاستجابات والمفاتيح وأداة البحث عند تغيير الإعدادات."""
     global _SEARCH_TOOL_COOLDOWN_UNTIL
     _AI_RESPONSE_CACHE.clear()
     _MODEL_COOLDOWN_UNTIL.clear()
+    _KEY_COOLDOWN_UNTIL.clear()
     _SEARCH_TOOL_COOLDOWN_UNTIL = 0.0
 
 
 def mark_gemini_model_cooldown(model_name: str, seconds: float = 120.0) -> None:
-    """يؤجل مؤقتًا أي موديل يرد بـ 503/429 لتجنب التعليق والانتقال فورًا للموديل الأسرع."""
+    """يؤجل مؤقتًا أي موديل يرد بـ 503/500 لتجنب التعليق والانتقال فورًا للموديل الأسرع."""
     if model_name:
         _MODEL_COOLDOWN_UNTIL[model_name] = time.monotonic() + float(seconds)
 
 
-def get_gemini_runtime_credentials() -> Tuple[str, List[str]]:
-    """يرجع (مفتاح Gemini الفعّال، سلسلة الموديلات السريعة المرتبة بالجاهزية الحالية)."""
+def mark_gemini_key_cooldown(api_key: str, seconds: float = 90.0) -> None:
+    """يؤجل مؤقتًا أي مفتاح Gemini واجه 429/401/403/503 لينتقل النظام فورًا للمفتاح البديل."""
+    k = (api_key or "").strip()
+    if k:
+        _KEY_COOLDOWN_UNTIL[_key_fingerprint(k)] = time.monotonic() + float(seconds)
+
+
+def get_ordered_gemini_keys(keys: List[str]) -> List[str]:
+    """يرتّب المفاتيح بحيث تبدأ بالمفاتيح السليمة (الـ Pro أولًا) ثم المهدّأة كخيار أخير."""
+    if not keys:
+        return []
+    now = time.monotonic()
+    healthy = [k for k in keys if now >= _KEY_COOLDOWN_UNTIL.get(_key_fingerprint(k), 0.0)]
+    cooled = [k for k in keys if k not in healthy]
+    return healthy + cooled
+
+
+def get_gemini_runtime_key_pool() -> Tuple[List[str], List[str]]:
+    """يرجع (قائمة مفاتيح Gemini المرتّبة بالجاهزية والأولوية، سلسلة الموديلات السريعة)."""
     eff, _ = _effective_config()
-    api_key = (eff.get("gemini_api_key") or "").strip()
-    if not api_key or eff.get("provider") == "builtin":
+    if eff.get("provider") == "builtin":
+        return [], []
+    raw_keys = eff.get("gemini_api_keys") or parse_gemini_api_keys(eff.get("gemini_api_key"))
+    pool = get_ordered_gemini_keys(raw_keys)
+    if not pool:
+        return [], []
+    return pool, _build_gemini_cascade(eff.get("gemini_model") or DEFAULT_GEMINI_MODEL)
+
+
+def get_gemini_runtime_credentials() -> Tuple[str, List[str]]:
+    """يرجع (مفتاح Gemini الفعّال ذو الأولوية، سلسلة الموديلات السريعة المرتبة بالجاهزية الحالية)."""
+    pool, cascade = get_gemini_runtime_key_pool()
+    if not pool:
         return "", []
-    return api_key, _build_gemini_cascade(eff.get("gemini_model") or DEFAULT_GEMINI_MODEL)
+    return pool[0], cascade
 
 
 def _check_rate_limit(client_ip: str) -> bool:
@@ -467,13 +520,22 @@ def _effective_config() -> Tuple[Dict[str, Any], Dict[str, str]]:
     if not has_saved_file and env_provider in ALLOWED_PROVIDERS:
         eff["provider"] = env_provider
 
-    if (saved.get("gemini_api_key") or "").strip():
-        eff["gemini_api_key"] = saved["gemini_api_key"].strip()
+    saved_gemini_keys = parse_gemini_api_keys(saved.get("gemini_api_key"))
+    if saved_gemini_keys:
+        eff["gemini_api_keys"] = saved_gemini_keys
+        eff["gemini_api_key"] = saved_gemini_keys[0]
         sources["gemini"] = "config"
     else:
-        env_gemini = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-        if env_gemini:
-            eff["gemini_api_key"] = env_gemini
+        env_gemini_keys = parse_gemini_api_keys(
+            os.environ.get("GEMINI_API_KEYS"),
+            os.environ.get("GEMINI_API_KEY"),
+            os.environ.get("GEMINI_API_KEY_2"),
+            os.environ.get("GEMINI_API_KEY_BACKUP"),
+            os.environ.get("GOOGLE_API_KEY"),
+        )
+        eff["gemini_api_keys"] = env_gemini_keys
+        if env_gemini_keys:
+            eff["gemini_api_key"] = env_gemini_keys[0]
             sources["gemini"] = "env"
 
     env_gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
@@ -595,14 +657,18 @@ def get_ai_status(check_ollama: bool = True, notice: str = "") -> Dict[str, Any]
         eff, ollama_available=ollama_available
     )
 
+    gemini_keys = eff.get("gemini_api_keys") or parse_gemini_api_keys(eff.get("gemini_api_key"))
+
     return {
         "provider": eff["provider"],
         "active_engine": active_engine,
         "active_engine_label": active_label,
         "active_model": active_model,
         "is_live_ai": is_live_ai,
-        "gemini_configured": bool(eff.get("gemini_api_key")),
-        "gemini_key_preview": mask_api_key(eff.get("gemini_api_key", "")),
+        "gemini_configured": bool(gemini_keys),
+        "gemini_key_preview": mask_api_key(gemini_keys[0]) if gemini_keys else "",
+        "gemini_key_count": len(gemini_keys),
+        "gemini_multi_key_enabled": len(gemini_keys) > 1,
         "gemini_key_source": sources["gemini"],
         "gemini_model": eff["gemini_model"],
         "use_google_search": bool(eff.get("use_google_search", True)),
@@ -1145,76 +1211,86 @@ def _call_gemini(
     system_instruction: str,
     user_prompt: str,
     use_google_search: bool = True,
+    api_keys: Optional[List[str]] = None,
 ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, str]], str, str]:
     """
-    يستدعي Gemini Interactions REST API الحالي (POST /v1/interactions) فقط.
-    - لا يرسل temperature أو top_p أو top_k نهائيًا.
+    يستدعي Gemini Interactions REST API الحالي (POST /v1/interactions) مع التبديل التلقائي بين المفاتيح (Multi-Key Failover):
+    - يبدأ بمفتاح الأولوية (Pro) وينتقل فورًا للمفتاح الاحتياطي عند 429/401/403/503 أو انتهاء المهلة.
     - يتعافى تلقائيًا عند عدم دعم أداة google_search أو تجاوز حصتها (HTTP 400/403/429).
-    - ينتقل تلقائيًا إلى الموديل السريع البديل (Failover Cascade) عند ضغط الطلبات (503/429/Timeout).
+    - ينتقل تلقائيًا إلى الموديل السريع البديل (Failover Cascade) عند ضغط الطلبات.
     """
     global _SEARCH_TOOL_COOLDOWN_UNTIL
 
+    key_pool = get_ordered_gemini_keys(api_keys or parse_gemini_api_keys(api_key))
     cascade = _build_gemini_cascade(model)
-    headers = {
-        "x-goog-api-key": api_key.strip(),
-        "Content-Type": "application/json",
-    }
+    if not key_pool:
+        return None, [], "لا يوجد مفتاح Gemini API متاح", cascade[0]
+
     now = time.monotonic()
     search_allowed = bool(use_google_search and now >= _SEARCH_TOOL_COOLDOWN_UNTIL)
     last_err = ""
 
-    for idx, cand_model in enumerate(cascade):
-        payload: Dict[str, Any] = {
-            "model": cand_model,
-            "system_instruction": system_instruction,
-            "input": user_prompt,
-            "response_format": {
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": AI_RESPONSE_JSON_SCHEMA,
-            },
-            "store": False,
+    for active_key in key_pool:
+        headers = {
+            "x-goog-api-key": active_key.strip(),
+            "Content-Type": "application/json",
         }
-        if search_allowed:
-            payload["tools"] = [{"type": "google_search"}]
+        for idx, cand_model in enumerate(cascade):
+            payload: Dict[str, Any] = {
+                "model": cand_model,
+                "system_instruction": system_instruction,
+                "input": user_prompt,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": AI_RESPONSE_JSON_SCHEMA,
+                },
+                "store": False,
+            }
+            if search_allowed:
+                payload["tools"] = [{"type": "google_search"}]
 
-        timeout_s = 14.0 if "flash-lite" in cand_model else (16.0 if idx == 0 else 12.0)
-        try:
-            with httpx.Client(timeout=timeout_s) as client:
-                resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=payload)
-                if resp.status_code in {400, 403, 429} and "tools" in payload:
-                    if resp.status_code in {403, 429}:
-                        _SEARCH_TOOL_COOLDOWN_UNTIL = time.monotonic() + 600.0
-                        search_allowed = False
-                    retry_payload = dict(payload)
-                    retry_payload.pop("tools", None)
-                    resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=retry_payload)
+            timeout_s = 14.0 if "flash-lite" in cand_model else (16.0 if idx == 0 else 12.0)
+            try:
+                with httpx.Client(timeout=timeout_s) as client:
+                    resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=payload)
+                    if resp.status_code in {400, 403, 429} and "tools" in payload:
+                        if resp.status_code in {403, 429}:
+                            _SEARCH_TOOL_COOLDOWN_UNTIL = time.monotonic() + 600.0
+                            search_allowed = False
+                        retry_payload = dict(payload)
+                        retry_payload.pop("tools", None)
+                        resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=retry_payload)
 
-                if resp.status_code == 200:
-                    raw_json = resp.json()
-                    text, grounding_links = _extract_gemini_steps(raw_json)
-                    parsed = _parse_json_object(text)
-                    if parsed is not None:
-                        return parsed, grounding_links, "", cand_model
-                    last_err = "تعذر تحليل استجابة JSON من Gemini"
-                    continue
+                    if resp.status_code == 200:
+                        raw_json = resp.json()
+                        text, grounding_links = _extract_gemini_steps(raw_json)
+                        parsed = _parse_json_object(text)
+                        if parsed is not None:
+                            return parsed, grounding_links, "", cand_model
+                        last_err = "تعذر تحليل استجابة JSON من Gemini"
+                        continue
 
-                last_err = f"Gemini HTTP {resp.status_code}"
-                if resp.status_code in {401, 403}:
+                    last_err = f"Gemini HTTP {resp.status_code}"
+                    if resp.status_code in {401, 403}:
+                        mark_gemini_key_cooldown(active_key, 300.0)
+                        break
+                    if resp.status_code == 429:
+                        mark_gemini_key_cooldown(active_key, 90.0)
+                        break
+                    if resp.status_code in {500, 502, 503, 504}:
+                        mark_gemini_model_cooldown(cand_model, 120.0)
+                        continue
+                    if resp.status_code == 404:
+                        continue
                     return None, [], last_err, cand_model
-                if resp.status_code in {429, 500, 502, 503, 504}:
-                    mark_gemini_model_cooldown(cand_model, 120.0)
-                    continue
-                if resp.status_code == 404:
-                    continue
-                return None, [], last_err, cand_model
-        except httpx.TimeoutException:
-            mark_gemini_model_cooldown(cand_model, 60.0)
-            last_err = f"انتهت مهلة الاتصال بـ Gemini ({cand_model})"
-            continue
-        except Exception as exc:
-            last_err = f"خطأ أثناء الاتصال بـ Gemini: {type(exc).__name__}"
-            break
+            except httpx.TimeoutException:
+                mark_gemini_model_cooldown(cand_model, 60.0)
+                last_err = f"انتهت مهلة الاتصال بـ Gemini ({cand_model})"
+                continue
+            except Exception as exc:
+                last_err = f"خطأ أثناء الاتصال بـ Gemini: {type(exc).__name__}"
+                break
 
     return None, [], last_err or "تعذر الوصول إلى Gemini API", cascade[0]
 
@@ -1224,41 +1300,44 @@ def call_gemini_custom_json(
     schema: Dict[str, Any],
     system_instruction: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """دالة مساعدة موحدة تستخدم نفس مفتاح .env وسلسلة الموديلات السريعة لمسارات المهن."""
-    eff, _ = _effective_config()
-    api_key = (eff.get("gemini_api_key") or "").strip()
-    if not api_key or eff.get("provider") == "builtin":
+    """دالة مساعدة موحدة تستخدم مجموعة مفاتيح .env مع التبديل التلقائي وسلسلة الموديلات السريعة."""
+    key_pool, cascade = get_gemini_runtime_key_pool()
+    if not key_pool or not cascade:
         return None
-    cascade = _build_gemini_cascade(eff.get("gemini_model") or DEFAULT_GEMINI_MODEL)
-    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
-    for cand_model in cascade:
-        payload: Dict[str, Any] = {
-            "model": cand_model,
-            "input": prompt,
-            "response_format": {
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": schema,
-            },
-            "store": False,
-        }
-        if system_instruction:
-            payload["system_instruction"] = system_instruction
-        try:
-            with httpx.Client(timeout=14.0) as client:
-                resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=payload)
-                if resp.status_code == 200:
-                    text, _ = _extract_gemini_steps(resp.json())
-                    parsed = _parse_json_object(text)
-                    if parsed is not None:
-                        return parsed
-                elif resp.status_code in {401, 403}:
-                    return None
-                elif resp.status_code in {429, 500, 502, 503, 504}:
-                    mark_gemini_model_cooldown(cand_model, 120.0)
-        except Exception:
-            mark_gemini_model_cooldown(cand_model, 60.0)
-            continue
+    for active_key in key_pool:
+        headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
+        for cand_model in cascade:
+            payload: Dict[str, Any] = {
+                "model": cand_model,
+                "input": prompt,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                },
+                "store": False,
+            }
+            if system_instruction:
+                payload["system_instruction"] = system_instruction
+            try:
+                with httpx.Client(timeout=14.0) as client:
+                    resp = client.post(GEMINI_INTERACTIONS_URL, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        text, _ = _extract_gemini_steps(resp.json())
+                        parsed = _parse_json_object(text)
+                        if parsed is not None:
+                            return parsed
+                    elif resp.status_code in {401, 403}:
+                        mark_gemini_key_cooldown(active_key, 300.0)
+                        break
+                    elif resp.status_code == 429:
+                        mark_gemini_key_cooldown(active_key, 90.0)
+                        break
+                    elif resp.status_code in {500, 502, 503, 504}:
+                        mark_gemini_model_cooldown(cand_model, 120.0)
+            except Exception:
+                mark_gemini_model_cooldown(cand_model, 60.0)
+                continue
     return None
 
 
@@ -1382,50 +1461,56 @@ def test_ai_connection(override_cfg: Optional[Dict[str, Any]] = None) -> Dict[st
         target = prov
 
     if target == "gemini":
-        key = (eff.get("gemini_api_key") or "").strip()
+        key_pool = get_ordered_gemini_keys(
+            parse_gemini_api_keys(
+                override_cfg.get("gemini_api_key") if override_cfg and override_cfg.get("gemini_api_key") else (eff.get("gemini_api_keys") or eff.get("gemini_api_key"))
+            )
+        )
         model, _ = normalize_gemini_model(eff.get("gemini_model"))
-        if not key:
+        if not key_pool:
             return {
                 "ok": False,
                 "engine": "gemini",
                 "model": model,
                 "latency_ms": int((time.monotonic() - t0) * 1000),
-                "message": "لم يتم إدخال مفتاح Gemini API بعد. احصل على مفتاح مجاني من Google AI Studio ثم احفظه.",
+                "message": "لم يتم إدخال مفتاح Gemini API بعد. احصل على مفتاح من Google AI Studio ثم احفظه.",
             }
         try:
             cascade = _build_gemini_cascade(model)
             last_status = 0
             with httpx.Client(timeout=12.0) as client:
-                for cand_model in cascade:
-                    resp = client.post(
-                        GEMINI_INTERACTIONS_URL,
-                        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                        json={"model": cand_model, "input": "Reply with OK", "store": False},
-                    )
-                    last_status = resp.status_code
-                    if resp.status_code == 200:
-                        ms = int((time.monotonic() - t0) * 1000)
-                        note = (
-                            f"تم الاتصال بنجاح بـ Gemini Interactions API ({cand_model})."
-                            if cand_model == model
-                            else f"تم الاتصال بنجاح بـ Gemini عبر الموديل البديل السريع ({cand_model})."
+                for key_idx, active_key in enumerate(key_pool, start=1):
+                    for cand_model in cascade:
+                        resp = client.post(
+                            GEMINI_INTERACTIONS_URL,
+                            headers={"x-goog-api-key": active_key, "Content-Type": "application/json"},
+                            json={"model": cand_model, "input": "Reply with OK", "store": False},
                         )
-                        return {
-                            "ok": True,
-                            "engine": "gemini",
-                            "model": cand_model,
-                            "latency_ms": ms,
-                            "message": note,
-                        }
-                    if resp.status_code in {401, 403}:
-                        break
+                        last_status = resp.status_code
+                        if resp.status_code == 200:
+                            ms = int((time.monotonic() - t0) * 1000)
+                            pool_note = f" (المفتاح #{key_idx} من {len(key_pool)} — تبديل تلقائي مفعّل)" if len(key_pool) > 1 else ""
+                            note = (
+                                f"تم الاتصال بنجاح بـ Gemini Interactions API ({cand_model}){pool_note}."
+                                if cand_model == model
+                                else f"تم الاتصال بنجاح بـ Gemini عبر الموديل البديل السريع ({cand_model}){pool_note}."
+                            )
+                            return {
+                                "ok": True,
+                                "engine": "gemini",
+                                "model": cand_model,
+                                "latency_ms": ms,
+                                "message": note,
+                            }
+                        if resp.status_code in {401, 403, 429}:
+                            break
             ms = int((time.monotonic() - t0) * 1000)
             return {
                 "ok": False,
                 "engine": "gemini",
                 "model": model,
                 "latency_ms": ms,
-                "message": f"فشل الاتصال بـ Gemini API (رمز HTTP {last_status}) — تأكد من صحة المفتاح وصلاحيته.",
+                "message": f"فشل الاتصال بـ Gemini API (رمز HTTP {last_status}) — تأكد من صحة المفاتيح وصلاحيتها.",
             }
         except Exception as exc:
             return {
@@ -2250,6 +2335,7 @@ def ask_ai(
                     system_instruction=sys_inst,
                     user_prompt=user_prompt,
                     use_google_search=bool(eff.get("use_google_search", True)),
+                    api_keys=eff.get("gemini_api_keys"),
                 )
                 if parsed_llm is not None:
                     used_model = actual_model
