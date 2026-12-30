@@ -15,6 +15,7 @@
   const API_KEY = "rulebridge_api_base";
   const AUTH_TOKEN_KEY = "rulebridge_auth_token";
   const PROFILE_ID_KEY = "rulebridge_profile_id";
+  const PROFILE_CACHE_KEY = "rulebridge_profile_cache_v1";
   const SKILL_DONE_KEY = "rulebridge_skill_progress";
   const DOC_CHECKS_KEY = "rulebridge_doc_checks";
   const AI_CHAT_STORAGE_KEY = "rulebridge_ai_chat_v41";
@@ -566,6 +567,9 @@
     if (state.token) {
       localStorage.setItem(AUTH_TOKEN_KEY, state.token);
       if (user && user.id) localStorage.setItem(PROFILE_ID_KEY, user.id);
+      if (user) {
+        try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(user)); } catch (e) {}
+      }
     }
     renderHeader(activeTabFor(parseHash().name));
   }
@@ -584,6 +588,7 @@
     state.courseProgressMap = {};
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(PROFILE_ID_KEY);
+    try { localStorage.removeItem(PROFILE_CACHE_KEY); } catch (e) {}
     const pop = $("#notif-popover");
     if (pop) pop.hidden = true;
     renderHeader(activeTabFor(parseHash().name));
@@ -642,6 +647,17 @@
     const cb = $("#btn-contrast");
     if (fb) fb.classList.toggle("active", large);
     if (cb) cb.classList.toggle("active", contrast);
+    if (window.RuleBridgeNova && typeof window.RuleBridgeNova.syncTheme === "function") {
+      window.RuleBridgeNova.syncTheme();
+    }
+  }
+
+  function toggleThemeMode() {
+    const next = localStorage.getItem(THEME_MODE_KEY) === "dark" ? "light" : "dark";
+    localStorage.setItem(THEME_MODE_KEY, next);
+    if (next === "dark") localStorage.setItem(A11Y_CONTRAST_KEY, "0");
+    applyA11y();
+    toast(next === "dark" ? "تم تفعيل الوضع الداكن (Dark Mode)" : "تم تفعيل الوضع الفاتح (Light Mode)", "ok");
   }
 
   // ---------------------------------------------------------------- التنقل الموحّد (7 روابط واضحة دون أي قص عند 1280px)
@@ -9001,11 +9017,7 @@
     }
 
     if (action === "toggle-theme") {
-      const next = localStorage.getItem(THEME_MODE_KEY) === "dark" ? "light" : "dark";
-      localStorage.setItem(THEME_MODE_KEY, next);
-      if (next === "dark") localStorage.setItem(A11Y_CONTRAST_KEY, "0");
-      applyA11y();
-      toast(next === "dark" ? "تم تفعيل الوضع الداكن (Dark Mode)" : "تم تفعيل الوضع الفاتح (Light Mode)", "ok");
+      toggleThemeMode();
       return;
     }
 
@@ -9923,40 +9935,15 @@
     }
   });
 
-  // ---------------------------------------------------------------- الإقلاع
+  // ---------------------------------------------------------------- الإقلاع السريع (Instant Paint Boot)
 
   async function boot() {
     applyA11y();
     state.aiChat = loadAiChatHistory();
     renderAiFooterStatus();
     updateAiFab(parseHash().name);
-    try {
-      const [h, m] = await Promise.all([
-        api("/api/health", { skipAuth: true }),
-        api("/api/meta", { skipAuth: true }).catch(() => null),
-      ]);
-      if (m && typeof m.auth_required === "boolean") {
-        state.authRequired = m.auth_required;
-      }
-      const ver = h && h.version ? " v" + h.version : "";
-      $("#api-status").innerHTML = `<span class="status-dot"></span><span>متصل بالخادم (${esc(API_BASE)}${esc(ver)})</span> · <button type="button" class="btn xs ghost" data-action="open-api-config">تغيير</button>`;
-    } catch (err) {
-      $("#api-status").innerHTML = `<span class="status-dot err"></span><span>الخادم غير متصل (${esc(API_BASE)})</span> · <button type="button" class="btn xs soft" data-action="open-api-config">تغيير</button>`;
-    }
 
-    fetchAiStatus(true);
-
-    if (state.token) {
-      try {
-        const me = await api("/api/auth/me");
-        state.profile = me;
-        state.unreadNotifications = Number(me.unread_notifications || 0);
-        await syncCourseProgressFromDb();
-      } catch (e) {
-        clearAuthSession();
-      }
-    }
-
+    // تهيئة NOVA فورًا قبل أي طلب شبكي بحيث يكون جاهزًا لحظيًا
     if (window.RuleBridgeNova && typeof window.RuleBridgeNova.init === "function") {
       window.RuleBridgeNova.init({
         getProfile: () => state.profile,
@@ -9964,6 +9951,7 @@
         apiBase: () => API_BASE,
         getToken: () => state.token,
         toast: toast,
+        toggleTheme: toggleThemeMode,
         navigateAction: (act) => {
           if (!act || !act.type) return;
           if (act.type === "open_course") {
@@ -9994,7 +9982,68 @@
       });
     }
 
-    render();
+    // 1) استعادة فورية لنسخة ملف المستخدم من الكاش (Instant Paint < 50ms بدون انتظار الخادم!)
+    let paintedFromCache = false;
+    if (state.token) {
+      try {
+        const cachedRaw = localStorage.getItem(PROFILE_CACHE_KEY);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (parsed && parsed.id) {
+            state.profile = parsed;
+            state.unreadNotifications = Number(parsed.unread_notifications || 0);
+            paintedFromCache = true;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // رسم الواجهة فورًا لو كان زائرًا أو له كاش محفوظ (بدل انتظار 3 طلبات متسلسلة!)
+    if (!state.token || paintedFromCache) {
+      render();
+    }
+
+    // 2) تشغيل فحص الخادم + حالة الـ AI + تحديث ملف المستخدم بالتوازي في الخلفية
+    const healthMetaPromise = Promise.all([
+      api("/api/health", { skipAuth: true }),
+      api("/api/meta", { skipAuth: true }).catch(() => null),
+    ]).then(([h, m]) => {
+      if (m && typeof m.auth_required === "boolean") {
+        state.authRequired = m.auth_required;
+      }
+      const ver = h && h.version ? " v" + h.version : "";
+      const apiEl = $("#api-status");
+      if (apiEl) {
+        apiEl.innerHTML = `<span class="status-dot"></span><span>متصل بالخادم (${esc(API_BASE)}${esc(ver)})</span> · <button type="button" class="btn xs ghost" data-action="open-api-config">تغيير</button>`;
+      }
+    }).catch(() => {
+      const apiEl = $("#api-status");
+      if (apiEl) {
+        apiEl.innerHTML = `<span class="status-dot err"></span><span>الخادم غير متصل (${esc(API_BASE)})</span> · <button type="button" class="btn xs soft" data-action="open-api-config">تغيير</button>`;
+      }
+    });
+
+    fetchAiStatus(true);
+
+    if (state.token) {
+      try {
+        const me = await api("/api/auth/me");
+        state.profile = me;
+        state.unreadNotifications = Number(me.unread_notifications || 0);
+        try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(me)); } catch (e) {}
+        renderHeader(activeTabFor(parseHash().name));
+        if (!paintedFromCache) {
+          render();
+        }
+        // تحديث تقدم الكورسات في الخلفية بدون حجب الرسم الأولي
+        syncCourseProgressFromDb().catch(() => {});
+      } catch (e) {
+        clearAuthSession();
+        render();
+      }
+    }
+
+    await healthMetaPromise;
   }
 
   window.addEventListener("hashchange", render);

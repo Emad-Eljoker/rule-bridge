@@ -8296,3 +8296,357 @@ body,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   NOVA 3.5 — Pause State, Audio Boost Pill & Full Light/Dark Mode (v6.5)
+   ========================================================================== */
+
+.nova-engine-badge.is-paused {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #fbbf24;
+  color: #fde68a;
+}
+.nova-ctrl-btn.is-boosted {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+.nova-stage-pane[data-state="paused"] .nova-audio-ring {
+  border-color: #f59e0b;
+  box-shadow: 0 0 30px rgba(245, 158, 11, 0.34), inset 0 0 18px rgba(245, 158, 11, 0.16);
+}
+.nova-live-status[data-state="paused"] {
+  color: #fbbf24;
+}
+.nova-call-secondary.is-paused,
+.nova-mini-btn.is-paused {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.nova-stage-pane[data-state="paused"] .nova-eq-bars span {
+  background: linear-gradient(180deg, #fcd34d 0%, #d97706 100%);
+  height: 5px !important;
+}
+
+@media (max-width: 900px) {
+  .nova-call-dock {
+    gap: 6px;
+  }
+  .nova-call-secondary {
+    padding: 0 11px;
+    font-size: 0.82rem;
+    gap: 5px;
+  }
+  .nova-call-primary {
+    padding: 10px 12px;
+    font-size: 0.88rem;
+  }
+}
+
+/* ---- الوضع الفاتح المؤسسي الكامل داخل استوديو NOVA (Executive Light Mode) ---- */
+
+.nova-backdrop[data-theme="light"] {
+  background: rgba(15, 23, 42, 0.52);
+}
+.nova-studio-modal[data-theme="light"] {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 61, 145, 0.08);
+}
+.nova-studio-modal[data-theme="light"] .nova-studio-head {
+  background: #ffffff;
+  border-bottom-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-brand-title {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-brand-sub {
+  color: #475569;
+}
+.nova-studio-modal[data-theme="light"] .nova-engine-badge {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-engine-badge.is-live {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #047857;
+}
+.nova-studio-modal[data-theme="light"] .nova-engine-badge.is-paused {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+.nova-studio-modal[data-theme="light"] .nova-ctrl-btn,
+.nova-studio-modal[data-theme="light"] .nova-close-btn {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.nova-studio-modal[data-theme="light"] .nova-ctrl-btn:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0f3d91;
+}
+.nova-studio-modal[data-theme="light"] .nova-ctrl-btn.is-boosted {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-ctrl-btn.is-muted {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+.nova-studio-modal[data-theme="light"] .nova-close-btn:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #b91c1c;
+}
+.nova-studio-modal[data-theme="light"] .nova-mobile-tabs {
+  background: #f1f5f9;
+  border-bottom-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-mob-tab {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+.nova-studio-modal[data-theme="light"] .nova-mob-tab.active {
+  background: linear-gradient(135deg, #1d4ed8 0%, #0284c7 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-stage-pane {
+  background: radial-gradient(circle at 50% 28%, #e0f2fe 0%, #f1f5f9 62%, #e2e8f0 100%);
+  border-inline-end-color: #cbd5e1;
+}
+.nova-studio-modal[data-theme="light"] .nova-name-badge {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-team-pill {
+  background: #ffffff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-live-status {
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-live-status[data-state="listening"],
+.nova-studio-modal[data-theme="light"] .nova-live-status[data-state="happy"] {
+  color: #047857;
+}
+.nova-studio-modal[data-theme="light"] .nova-live-status[data-state="thinking"],
+.nova-studio-modal[data-theme="light"] .nova-live-status[data-state="connecting"],
+.nova-studio-modal[data-theme="light"] .nova-live-status[data-state="paused"] {
+  color: #b45309;
+}
+.nova-studio-modal[data-theme="light"] .nova-live-caption {
+  background: #ffffff;
+  border-color: #bfdbfe;
+  color: #0f172a;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+.nova-studio-modal[data-theme="light"] .nova-cap-tag.is-bot {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-cap-tag.is-user {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-card {
+  background: #ffffff;
+  border-color: #93c5fd;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-card.is-success {
+  background: #ecfdf5;
+  border-color: #34d399;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-card b,
+.nova-studio-modal[data-theme="light"] .nova-peek-q,
+.nova-studio-modal[data-theme="light"] .nova-exam-q {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-card span {
+  color: #475569;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-opt-btn,
+.nova-studio-modal[data-theme="light"] .nova-exam-opt-btn {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-opt-btn:hover,
+.nova-studio-modal[data-theme="light"] .nova-exam-opt-btn:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+  color: #0f3d91;
+}
+.nova-studio-modal[data-theme="light"] .nova-peek-opt-btn b,
+.nova-studio-modal[data-theme="light"] .nova-exam-opt-btn b {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-call-secondary {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-call-secondary.is-paused {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+.nova-studio-modal[data-theme="light"] .nova-call-secondary.is-muted {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+.nova-studio-modal[data-theme="light"] .nova-hotkey-hint {
+  color: #475569;
+}
+.nova-studio-modal[data-theme="light"] .nova-chat-pane {
+  background: #f8fafc;
+}
+.nova-studio-modal[data-theme="light"] .nova-chat-mini-bar {
+  background: #ffffff;
+  border-bottom-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-chat-mini-bar b {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-chat-mini-bar span {
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-msg-bubble {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+.nova-studio-modal[data-theme="light"] .nova-msg.is-user .nova-msg-bubble {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-msg-meta {
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-msg.is-user .nova-msg-meta {
+  color: #dbeafe;
+}
+.nova-studio-modal[data-theme="light"] .nova-replay-btn {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-job-card,
+.nova-studio-modal[data-theme="light"] .nova-doc-card,
+.nova-studio-modal[data-theme="light"] .nova-exam-card,
+.nova-studio-modal[data-theme="light"] .nova-team-card {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+.nova-studio-modal[data-theme="light"] .nova-job-card b,
+.nova-studio-modal[data-theme="light"] .nova-doc-title,
+.nova-studio-modal[data-theme="light"] .nova-team-card b {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-job-sub,
+.nova-studio-modal[data-theme="light"] .nova-doc-title span,
+.nova-studio-modal[data-theme="light"] .nova-doc-ul {
+  color: #475569;
+}
+.nova-studio-modal[data-theme="light"] .nova-job-rank {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-job-sal,
+.nova-studio-modal[data-theme="light"] .nova-doc-hot {
+  color: #047857;
+}
+.nova-studio-modal[data-theme="light"] .nova-tag-pwd {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.nova-studio-modal[data-theme="light"] .nova-mini-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.nova-studio-modal[data-theme="light"] .nova-mini-btn.primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-mini-btn.primary.is-live {
+  background: #059669;
+  border-color: #059669;
+}
+.nova-studio-modal[data-theme="light"] .nova-mini-btn.is-paused {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+.nova-studio-modal[data-theme="light"] .nova-mini-btn.is-muted {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+.nova-studio-modal[data-theme="light"] .nova-cert-card {
+  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
+  border-color: #34d399;
+}
+.nova-studio-modal[data-theme="light"] .nova-cert-card b {
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-cert-badge {
+  background: #059669;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-cert-code {
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-exam-head {
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-sugs {
+  background: #ffffff;
+  border-top-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-sug-chip {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.nova-studio-modal[data-theme="light"] .nova-sug-chip:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-input-row {
+  background: #ffffff;
+  border-top-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-input-row input {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-input-row input::placeholder {
+  color: #64748b;
+}
+.nova-studio-modal[data-theme="light"] .nova-messages {
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+@media (max-width: 900px) {
+  .nova-backdrop[data-theme="light"] {
+    background: #f8fafc;
+  }
+}

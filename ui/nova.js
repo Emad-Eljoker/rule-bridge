@@ -18,6 +18,8 @@
   const AVATAR_SRC = "assets/nova-avatar.jpg";
   const VOICE_PREF_KEY = "rulebridge_nova_voice_gender";
   const MUTE_KEY = "rulebridge_nova_muted";
+  const BOOST_KEY = "rulebridge_nova_boost";
+  const THEME_MODE_KEY = "rulebridge_theme_mode";
 
   function escHtml(val) {
     return String(val == null ? "" : val)
@@ -58,6 +60,11 @@
     refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
     user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     waves: '<path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 4v16"/><path d="M14 7v10"/><path d="M18 9v6"/><path d="M22 12h-2"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    playFlat: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    boost: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="19" y1="9" x2="19" y2="15"/><line x1="16" y1="12" x2="22" y2="12"/>',
   };
 
   function ico(name, size) {
@@ -83,15 +90,27 @@
     speakerMuted: (function () {
       try { return localStorage.getItem(MUTE_KEY) === "1"; } catch (e) { return false; }
     })(),
+    boostLevel: (function () {
+      try {
+        const saved = localStorage.getItem(BOOST_KEY);
+        return (saved === "normal" || saved === "high" || saved === "max") ? saved : "high";
+      } catch (e) {
+        return "high";
+      }
+    })(),
     // ---- حالة مكالمة Gemini Live WebRTC الحية ----
     liveActive: false,
     liveConnecting: false,
     micMuted: false,
+    callPaused: false,
     pc: null,
     dc: null,
     localStream: null,
     remoteAudioEl: null,
     liveAudioCtx: null,
+    liveGainNode: null,
+    liveCompNode: null,
+    liveMasterActive: false,
     remoteAnalyser: null,
     remoteData: null,
     micAnalyser: null,
@@ -102,13 +121,20 @@
     handledCallIds: {},
     captionRole: "",
     captionText: "",
+    // ---- حالة المتابعة الصوتية أثناء البحث (Zero Dead Silence) ----
+    toolFillerTimer: 0,
+    fillerAudioEl: null,
+    fillerCache: {},
     // ---- حالة صوت Gemini 3.8 Neural TTS للرسائل النصية ----
     ttsAudioEl: null,
     ttsAudioCtx: null,
+    ttsGainNode: null,
+    ttsCompNode: null,
     ttsAnalyser: null,
     ttsData: null,
     ttsAbort: null,
     ttsPlaying: false,
+    ttsPaused: false,
     // ---- متغيرات محرك التحريك الحي 60 FPS ----
     rafId: 0,
     startTime: 0,
@@ -125,6 +151,141 @@
     busySending: false,
   };
 
+  function isPlatformDark() {
+    return document.documentElement.classList.contains("theme-dark");
+  }
+
+  function syncNovaThemeUI() {
+    const dark = isPlatformDark();
+    const modal = document.getElementById("nova-studio-modal");
+    const backdrop = document.getElementById("nova-studio-backdrop");
+    if (modal) modal.setAttribute("data-theme", dark ? "dark" : "light");
+    if (backdrop) backdrop.setAttribute("data-theme", dark ? "dark" : "light");
+    const btn = document.getElementById("nova-btn-theme");
+    if (btn) {
+      btn.setAttribute("title", dark ? "التبديل للوضع الفاتح (Light Mode)" : "التبديل للوضع الداكن (Dark Mode)");
+      btn.innerHTML = `${ico(dark ? "sun" : "moon", 15)} <span>${dark ? "فاتح" : "داكن"}</span>`;
+    }
+  }
+
+  function computeVoiceGain() {
+    if (nova.speakerMuted || nova.callPaused) return 0;
+    const base = nova.voiceGender === "male" ? 1.65 : 1.15;
+    const boost = nova.boostLevel === "max" ? 1.75 : (nova.boostLevel === "high" ? 1.35 : 1.0);
+    return Math.min(3.2, base * boost);
+  }
+
+  function syncAudioGain() {
+    const g = computeVoiceGain();
+    if (nova.liveGainNode && nova.liveAudioCtx) {
+      try {
+        nova.liveGainNode.gain.setTargetAtTime(g, nova.liveAudioCtx.currentTime, 0.025);
+      } catch (e) {
+        nova.liveGainNode.gain.value = g;
+      }
+    }
+    if (nova.remoteAudioEl) {
+      // في وضع الماسترنج عبر Web Audio نُبقي العنصر muted=true لمنع الازدواج مع بقاء فك التشفير نشطًا في Chromium
+      nova.remoteAudioEl.muted = nova.liveMasterActive ? true : (nova.speakerMuted || nova.callPaused);
+    }
+    if (nova.ttsGainNode && nova.ttsAudioCtx) {
+      try {
+        nova.ttsGainNode.gain.setTargetAtTime(g, nova.ttsAudioCtx.currentTime, 0.025);
+      } catch (e) {
+        nova.ttsGainNode.gain.value = g;
+      }
+    }
+    if (nova.fillerAudioEl) {
+      nova.fillerAudioEl.muted = nova.speakerMuted || nova.callPaused;
+    }
+  }
+
+  function playAcousticCue(kind) {
+    if (nova.speakerMuted) return;
+    try {
+      const ctx = nova.liveAudioCtx || nova.ttsAudioCtx;
+      if (!ctx || ctx.state !== "running") return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      if (kind === "working") {
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(680, now + 0.11);
+      } else if (kind === "ready") {
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+      } else if (kind === "pause") {
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(360, now + 0.12);
+      } else {
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.12);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch (e) {}
+  }
+
+  function stopToolFiller() {
+    if (nova.toolFillerTimer) {
+      clearTimeout(nova.toolFillerTimer);
+      nova.toolFillerTimer = 0;
+    }
+    if (nova.fillerAudioEl) {
+      try {
+        nova.fillerAudioEl.pause();
+        nova.fillerAudioEl.currentTime = 0;
+      } catch (e) {}
+    }
+  }
+
+  async function prewarmEgyptianFillerClip() {
+    const gender = nova.voiceGender || "male";
+    if (nova.fillerCache[gender] || !nova.ctx) return;
+    try {
+      const base = nova.ctx.apiBase ? nova.ctx.apiBase() : "";
+      const tok = nova.ctx.getToken ? nova.ctx.getToken() : "";
+      const hdrs = { "Content-Type": "application/json" };
+      if (tok) hdrs["Authorization"] = "Bearer " + tok;
+      const resp = await fetch(base + "/api/ai/nova/tts", {
+        method: "POST",
+        headers: hdrs,
+        body: JSON.stringify({
+          text: "طيب خليك معايا ثانية واحدة، أنا بدوّرلك أهو.",
+          voice_gender: gender,
+        }),
+      });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      nova.fillerCache[gender] = URL.createObjectURL(blob);
+    } catch (e) {}
+  }
+
+  function scheduleToolSpokenFiller(toolName) {
+    stopToolFiller();
+    if (nova.speakerMuted || nova.callPaused || !nova.liveActive) return;
+    nova.toolFillerTimer = setTimeout(() => {
+      nova.toolFillerTimer = 0;
+      // لا نتداخل مع صوت Gemini لو كان بدأ يتكلم بالفعل أو لو المكالمة متوقفة مؤقتًا
+      if (!nova.open || !nova.liveActive || nova.callPaused || nova.speakerMuted || nova.speechEnergy > 0.06) return;
+      const url = nova.fillerCache[nova.voiceGender || "male"];
+      if (!url) return;
+      if (!nova.fillerAudioEl) {
+        nova.fillerAudioEl = document.createElement("audio");
+        nova.fillerAudioEl.setAttribute("playsinline", "");
+      }
+      nova.fillerAudioEl.src = url;
+      nova.fillerAudioEl.volume = 0.95;
+      nova.fillerAudioEl.play().catch(() => {});
+    }, toolName === "search_real_jobs" ? 550 : 750);
+  }
+
   // ---- تحديث الحالة التعبيرية لـ NOVA ----
   function setNovaState(nextState, customLabel) {
     nova.state = nextState;
@@ -138,10 +299,11 @@
       idle: nova.liveActive
         ? (nova.micMuted ? "المكالمة متصلة — الميكروفون مكتوم" : "المكالمة الحية متصلة — تكلّم بطبيعتك الآن")
         : "جاهز للمكالمة الصوتية الحية أو المحادثة",
-      connecting: "جارٍ الاتصال المباشر بـ Gemini Live…",
+      connecting: "جارٍ الاتصال السريع بـ Gemini Live…",
       listening: "أستمع إليك حيًا الآن…",
-      thinking: "نوفا يفكّر ويبحث في البيانات الحقيقية…",
+      thinking: "خليك معايا… بدوّرلك في البيانات الحقيقية أهو",
       speaking: "نوفا يتحدث معك الآن…",
+      paused: "المكالمة متوقفة مؤقتًا — اضغط «استئناف» للمتابعة",
       happy: "تم بنجاح — جاهز لخطوتك التالية!",
     };
     const txt = customLabel || labels[nextState] || labels.idle;
@@ -184,6 +346,8 @@
   function syncCallControlsUI() {
     const callBtn = document.getElementById("nova-call-btn");
     const muteMicBtn = document.getElementById("nova-mic-mute-btn");
+    const pauseBtn = document.getElementById("nova-pause-btn");
+    const boostBtn = document.getElementById("nova-btn-boost");
     const liveBadge = document.getElementById("nova-engine-badge");
     const chatDot = document.getElementById("nova-chat-tab-badge");
 
@@ -194,7 +358,7 @@
       if (nova.liveConnecting) {
         callBtn.innerHTML = `${ico("waves", 20)}<span>جارٍ الاتصال…</span>`;
       } else if (nova.liveActive) {
-        callBtn.innerHTML = `${ico("phoneOff", 20)}<span>إنهاء المكالمة</span>`;
+        callBtn.innerHTML = `${ico("phoneOff", 20)}<span>إنهاء</span>`;
       } else {
         callBtn.innerHTML = `${ico("phone", 20)}<span>ابدأ مكالمة صوتية حية</span>`;
       }
@@ -203,15 +367,37 @@
     if (muteMicBtn) {
       muteMicBtn.hidden = !nova.liveActive;
       muteMicBtn.classList.toggle("is-muted", nova.micMuted);
-      muteMicBtn.innerHTML = `${ico(nova.micMuted ? "micOff" : "mic", 20)}<span>${nova.micMuted ? "فتح المايك" : "كتم المايك"}</span>`;
+      muteMicBtn.innerHTML = `${ico(nova.micMuted ? "micOff" : "mic", 19)}<span>${nova.micMuted ? "فتح المايك" : "كتم"}</span>`;
+    }
+
+    if (pauseBtn) {
+      const canPause = nova.liveActive || nova.ttsPlaying || nova.ttsPaused;
+      const isPaused = nova.liveActive ? nova.callPaused : nova.ttsPaused;
+      pauseBtn.hidden = !canPause;
+      pauseBtn.classList.toggle("is-paused", isPaused);
+      pauseBtn.innerHTML = `${ico(isPaused ? "playFlat" : "pause", 18)}<span>${isPaused ? "استئناف" : "إيقاف مؤقت"}</span>`;
+    }
+
+    if (boostBtn) {
+      const boostLabels = { normal: "صوت عادي", high: "صوت عالي +", max: "صوت مرتفع ++" };
+      boostBtn.classList.toggle("is-boosted", nova.boostLevel !== "normal");
+      boostBtn.innerHTML = `${ico("boost", 15)} <span>${boostLabels[nova.boostLevel] || "صوت عالي +"}</span>`;
     }
 
     const miniCallBtn = document.getElementById("nova-mini-call-btn");
     if (miniCallBtn) {
-      miniCallBtn.classList.toggle("is-live", nova.liveActive);
+      miniCallBtn.classList.toggle("is-live", nova.liveActive && !nova.callPaused);
       miniCallBtn.innerHTML = nova.liveActive
-        ? `${ico("waves", 13)} <span>المكالمة نشطة</span>`
+        ? `${ico(nova.callPaused ? "pause" : "waves", 13)} <span>${nova.callPaused ? "متوقف مؤقتًا" : "المكالمة نشطة"}</span>`
         : `${ico("phone", 13)} <span>صوت حي</span>`;
+    }
+
+    const miniPauseBtn = document.getElementById("nova-mini-pause-btn");
+    if (miniPauseBtn) {
+      miniPauseBtn.hidden = !nova.liveActive;
+      miniPauseBtn.classList.toggle("is-paused", nova.callPaused);
+      miniPauseBtn.setAttribute("aria-label", nova.callPaused ? "استئناف المكالمة" : "إيقاف مؤقت");
+      miniPauseBtn.innerHTML = ico(nova.callPaused ? "playFlat" : "pause", 14);
     }
 
     const miniMicBtn = document.getElementById("nova-mini-mic-btn");
@@ -223,8 +409,11 @@
     }
 
     if (liveBadge) {
-      liveBadge.textContent = nova.liveActive ? "Gemini Live · متصل" : "Gemini AI · مباشر";
-      liveBadge.classList.toggle("is-live", nova.liveActive);
+      liveBadge.textContent = nova.liveActive
+        ? (nova.callPaused ? "Gemini Live · موقوف مؤقتًا" : "Gemini Live · متصل")
+        : "Gemini AI · مباشر";
+      liveBadge.classList.toggle("is-live", nova.liveActive && !nova.callPaused);
+      liveBadge.classList.toggle("is-paused", nova.liveActive && nova.callPaused);
     }
 
     if (chatDot) {
@@ -253,6 +442,8 @@
   // ---- إيقاف صوت TTS للرسائل النصية ----
   function stopTtsAudio() {
     nova.ttsPlaying = false;
+    nova.ttsPaused = false;
+    stopToolFiller();
     if (nova.ttsAbort) {
       try { nova.ttsAbort.abort(); } catch (e) {}
       nova.ttsAbort = null;
@@ -269,7 +460,7 @@
     if ("speechSynthesis" in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
-    if (!nova.liveActive && nova.state === "speaking") {
+    if (!nova.liveActive && (nova.state === "speaking" || nova.state === "paused")) {
       setNovaState("idle");
     }
   }
@@ -317,31 +508,43 @@
         nova.ttsAudioEl.crossOrigin = "anonymous";
       }
 
-      // ربط الصوت بـ Web Audio AnalyserNode لتحريك فم NOVA بتزامن 100% مع الصوت البشري!
+      // ربط الصوت بسلسلة الماسترنج (GainNode + DynamicsCompressor + AnalyserNode) لصوت واضح وجهوري ومزامنة 100% للفم!
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC && !nova.ttsAudioCtx) {
           nova.ttsAudioCtx = new AC();
           const srcNode = nova.ttsAudioCtx.createMediaElementSource(nova.ttsAudioEl);
+          nova.ttsGainNode = nova.ttsAudioCtx.createGain();
+          nova.ttsCompNode = nova.ttsAudioCtx.createDynamicsCompressor();
+          nova.ttsCompNode.threshold.value = -18;
+          nova.ttsCompNode.knee.value = 12;
+          nova.ttsCompNode.ratio.value = 5.5;
+          nova.ttsCompNode.attack.value = 0.005;
+          nova.ttsCompNode.release.value = 0.16;
           nova.ttsAnalyser = nova.ttsAudioCtx.createAnalyser();
           nova.ttsAnalyser.fftSize = 128;
           nova.ttsAnalyser.smoothingTimeConstant = 0.65;
-          srcNode.connect(nova.ttsAnalyser);
+          srcNode.connect(nova.ttsGainNode);
+          nova.ttsGainNode.connect(nova.ttsCompNode);
+          nova.ttsCompNode.connect(nova.ttsAnalyser);
           nova.ttsAnalyser.connect(nova.ttsAudioCtx.destination);
           nova.ttsData = new Uint8Array(nova.ttsAnalyser.frequencyBinCount);
         }
         if (nova.ttsAudioCtx && nova.ttsAudioCtx.state === "suspended") {
           nova.ttsAudioCtx.resume().catch(() => {});
         }
+        syncAudioGain();
       } catch (e) {}
 
       nova.ttsAudioEl.src = url;
       nova.ttsAudioEl.onplay = () => {
         nova.ttsPlaying = true;
+        nova.ttsPaused = false;
         setNovaState("speaking");
       };
       nova.ttsAudioEl.onended = () => {
         nova.ttsPlaying = false;
+        nova.ttsPaused = false;
         try { URL.revokeObjectURL(url); } catch (e) {}
         if (!nova.open) return;
         if (afterMood === "happy") triggerHappyBrief();
@@ -349,6 +552,7 @@
       };
       nova.ttsAudioEl.onerror = () => {
         nova.ttsPlaying = false;
+        nova.ttsPaused = false;
         try { URL.revokeObjectURL(url); } catch (e) {}
         if (nova.open && !nova.liveActive) setNovaState("idle");
       };
@@ -392,17 +596,32 @@
         return;
       }
       let settled = false;
+      let srflxTimer = 0;
       const done = () => {
         if (settled) return;
         settled = true;
+        if (srflxTimer) clearTimeout(srflxTimer);
         pc.removeEventListener("icegatheringstatechange", onChange);
+        pc.removeEventListener("icecandidate", onCand);
         resolve();
       };
       const onChange = () => {
         if (pc.iceGatheringState === "complete") done();
       };
+      const onCand = (ev) => {
+        if (!ev || !ev.candidate) {
+          done();
+          return;
+        }
+        const candStr = String(ev.candidate.candidate || "");
+        // فور وصول أول مرشح عام (srflx) ننتظر 130ms فقط لباقي المرشحين بدل الانتظار 2.2 ثانية كاملة!
+        if (candStr.indexOf("typ srflx") !== -1 && !srflxTimer) {
+          srflxTimer = setTimeout(done, 130);
+        }
+      };
       pc.addEventListener("icegatheringstatechange", onChange);
-      setTimeout(done, maxMs || 2200);
+      pc.addEventListener("icecandidate", onCand);
+      setTimeout(done, maxMs || 820);
     });
   }
 
@@ -444,23 +663,46 @@
     stopTtsAudio();
     nova.liveConnecting = true;
     nova.micMuted = false;
+    nova.callPaused = false;
+    nova.liveMasterActive = false;
     nova.activeTranscripts = {};
     nova.pendingSteps = {};
     nova.handledCallIds = {};
-    setNovaState("connecting", "جارٍ فتح الميكروفون والاتصال بـ Gemini Live…");
+    setNovaState("connecting", "1/2 جارٍ تجهيز الميكروفون والاتصال السريع…");
 
-    // 1) فتح الميكروفون وتجهيز عنصر الصوت داخل ضغطة المستخدم مباشرة (مهم جدًا لـ iPhone Safari وAndroid!)
-    let stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-    } catch (err) {
+    // تجهيز عنصر الصوت الوارد داخل ضغطة المستخدم مباشرة (لفك قفل الصوت على iOS Safari وAndroid WebView)
+    if (!nova.remoteAudioEl) {
+      const aud = document.createElement("audio");
+      aud.autoplay = true;
+      aud.setAttribute("autoplay", "");
+      aud.setAttribute("playsinline", "");
+      aud.muted = nova.speakerMuted;
+      aud.style.display = "none";
+      document.body.appendChild(aud);
+      nova.remoteAudioEl = aud;
+    }
+
+    // 1) تشغيل فتح الميكروفون + إنشاء جلسة Gemini Live بالتوازي (يسرّع الاتصال ~3 أضعاف!)
+    const micPromise = navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    });
+    const sessPromise = nova.ctx.api("/api/ai/nova/live-session", {
+      method: "POST",
+      body: {
+        voice_gender: nova.voiceGender,
+        last_jobs: nova.lastJobs || [],
+        active_exam_id: nova.activeExamId || null,
+      },
+    });
+
+    const [micRes, sessRes] = await Promise.allSettled([micPromise, sessPromise]);
+
+    if (micRes.status !== "fulfilled") {
       nova.liveConnecting = false;
       setNovaState("idle", "لم يتم منح صلاحية الميكروفون");
       if (nova.ctx.toast) {
@@ -469,6 +711,7 @@
       return;
     }
 
+    const stream = micRes.value;
     if (!nova.open) {
       stream.getTracks().forEach((t) => t.stop());
       nova.liveConnecting = false;
@@ -477,7 +720,20 @@
 
     nova.localStream = stream;
 
-    // إنشاء AudioContext داخل ضغطة المستخدم لفك القفل الصوتي على الموبايل (iOS/Android)
+    if (sessRes.status !== "fulfilled" || !sessRes.value) {
+      endLiveVoiceCall(true);
+      setNovaState("idle", "تعذر بدء المكالمة الحية — جرّب المحادثة الذكية");
+      if (nova.ctx.toast) {
+        const msg = sessRes.reason && sessRes.reason.message;
+        nova.ctx.toast(msg || "تعذر الاتصال بـ Gemini Live الآن — يمكنك التحدث مع NOVA كتابةً فورًا.", "err");
+      }
+      return;
+    }
+
+    const sess = sessRes.value;
+    setNovaState("connecting", "2/2 جارٍ ربط الصوت المصري المباشر…");
+
+    // إنشاء AudioContext داخل سياق المكالمة لفك القفل الصوتي + الماسترنج الاحترافي
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
@@ -494,73 +750,55 @@
       }
     } catch (e) {}
 
-    // تجهيز عنصر الصوت الوارد من Gemini Live
-    if (!nova.remoteAudioEl) {
-      const aud = document.createElement("audio");
-      aud.autoplay = true;
-      aud.setAttribute("autoplay", "");
-      aud.setAttribute("playsinline", "");
-      aud.muted = nova.speakerMuted;
-      aud.style.display = "none";
-      document.body.appendChild(aud);
-      nova.remoteAudioEl = aud;
-    }
-
-    // 2) إنشاء جلسة Gemini Live 1 وتوكن WebRTC المؤقت من الخادم
-    let sess = null;
-    try {
-      sess = await nova.ctx.api("/api/ai/nova/live-session", {
-        method: "POST",
-        body: {
-          voice_gender: nova.voiceGender,
-          last_jobs: nova.lastJobs || [],
-          active_exam_id: nova.activeExamId || null,
-        },
-      });
-    } catch (err) {
-      endLiveVoiceCall(true);
-      setNovaState("idle", "تعذر بدء المكالمة الحية — جرّب المحادثة الذكية");
-      if (nova.ctx.toast) {
-        nova.ctx.toast(err.message || "تعذر الاتصال بـ Gemini Live الآن — يمكنك التحدث مع NOVA كتابةً فورًا.", "err");
-      }
-      return;
-    }
-
-    if (!nova.open) {
-      endLiveVoiceCall(true);
-      return;
-    }
-
     nova.liveInteractionId = sess.interaction_id || "";
 
-    // 3) تأسيس اتصال WebRTC مباشر مع Google Gemini Live
+    // 2) تأسيس اتصال WebRTC مباشر مع Google Gemini Live + ماسترنج الصوت الجهوري
     try {
       const pc = new RTCPeerConnection({
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
       });
       nova.pc = pc;
 
-      // إضافة مسار الميكروفون
       stream.getAudioTracks().forEach((track) => pc.addTrack(track, stream));
 
-      // استقبال صوت Gemini البشري الحي وربطه بمحلل الموجات لتحريك فم NOVA 60 FPS!
+      // استقبال صوت Gemini الحي ورفعه بوضوح عبر GainNode + DynamicsCompressorNode (يحل انخفاض الصوت الرجالي 100%!)
       pc.ontrack = (ev) => {
         const remoteStream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
-        if (nova.remoteAudioEl) {
-          nova.remoteAudioEl.srcObject = remoteStream;
-          nova.remoteAudioEl.muted = nova.speakerMuted;
-          nova.remoteAudioEl.play().catch(() => {});
-        }
+        let mastered = false;
         try {
           if (nova.liveAudioCtx && ev.track.kind === "audio") {
+            if (nova.liveAudioCtx.state === "suspended") {
+              nova.liveAudioCtx.resume().catch(() => {});
+            }
             const remSrc = nova.liveAudioCtx.createMediaStreamSource(remoteStream);
+            nova.liveGainNode = nova.liveAudioCtx.createGain();
+            nova.liveCompNode = nova.liveAudioCtx.createDynamicsCompressor();
+            nova.liveCompNode.threshold.value = -18;
+            nova.liveCompNode.knee.value = 12;
+            nova.liveCompNode.ratio.value = 6.0;
+            nova.liveCompNode.attack.value = 0.005;
+            nova.liveCompNode.release.value = 0.16;
             nova.remoteAnalyser = nova.liveAudioCtx.createAnalyser();
             nova.remoteAnalyser.fftSize = 128;
             nova.remoteAnalyser.smoothingTimeConstant = 0.6;
-            remSrc.connect(nova.remoteAnalyser);
+
+            remSrc.connect(nova.liveGainNode);
+            nova.liveGainNode.connect(nova.liveCompNode);
+            nova.liveCompNode.connect(nova.remoteAnalyser);
+            nova.remoteAnalyser.connect(nova.liveAudioCtx.destination);
             nova.remoteData = new Uint8Array(nova.remoteAnalyser.frequencyBinCount);
+            mastered = (nova.liveAudioCtx.state === "running");
           }
-        } catch (e) {}
+        } catch (e) {
+          mastered = false;
+        }
+        nova.liveMasterActive = mastered;
+        if (nova.remoteAudioEl) {
+          nova.remoteAudioEl.srcObject = remoteStream;
+          nova.remoteAudioEl.muted = mastered ? true : (nova.speakerMuted || nova.callPaused);
+          nova.remoteAudioEl.play().catch(() => {});
+        }
+        syncAudioGain();
       };
 
       pc.onconnectionstatechange = () => {
@@ -573,7 +811,7 @@
         }
       };
 
-      // قناة البيانات "events" — مطابقة تمامًا لـ @google/genai الرسمي (binaryType='arraybuffer' + ondatachannel)
+      // قناة البيانات "events" — مطابقة تمامًا لـ @google/genai الرسمي
       let greetingSent = false;
       const attachedChannels = new Set();
 
@@ -589,7 +827,9 @@
           nova.dc = channel;
           nova.liveConnecting = false;
           nova.liveActive = true;
+          nova.callPaused = false;
           setNovaState("listening", "متصل بـ Gemini Live — تكلّم بطبيعتك الآن!");
+          prewarmEgyptianFillerClip();
           if (!greetingSent && sess.greeting_trigger) {
             greetingSent = true;
             sendLiveEvent({
@@ -632,10 +872,10 @@
       const dc = pc.createDataChannel("events");
       attachDataChannel(dc);
 
-      // إنشاء عرض SDP وانتظار ICE ثم المبادلة مع Google
+      // إنشاء عرض SDP وانتظار ICE السريع ثم المبادلة مع Google
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc, 2200);
+      await waitForIceGathering(pc, 820);
 
       const sdpResp = await fetch(sess.webrtc_url, {
         method: "POST",
@@ -680,12 +920,15 @@
   }
 
   function endLiveVoiceCall(silent) {
+    stopToolFiller();
     if (nova.dc && nova.dc.readyState === "open") {
       sendLiveEvent({ event_type: "interaction.complete" });
     }
     nova.liveActive = false;
     nova.liveConnecting = false;
     nova.micMuted = false;
+    nova.callPaused = false;
+    nova.liveMasterActive = false;
 
     if (nova.dc) {
       try { nova.dc.onclose = null; nova.dc.close(); } catch (e) {}
@@ -706,6 +949,8 @@
       try { nova.liveAudioCtx.close(); } catch (e) {}
       nova.liveAudioCtx = null;
     }
+    nova.liveGainNode = null;
+    nova.liveCompNode = null;
     nova.remoteAnalyser = null;
     nova.remoteData = null;
     nova.micAnalyser = null;
@@ -722,10 +967,48 @@
   function toggleLiveMicMute() {
     if (!nova.liveActive || !nova.localStream) return;
     nova.micMuted = !nova.micMuted;
-    nova.localStream.getAudioTracks().forEach((t) => {
-      t.enabled = !nova.micMuted;
-    });
-    setNovaState(nova.micMuted ? "idle" : "listening");
+    if (!nova.callPaused) {
+      nova.localStream.getAudioTracks().forEach((t) => {
+        t.enabled = !nova.micMuted;
+      });
+      setNovaState(nova.micMuted ? "idle" : "listening");
+    } else {
+      syncCallControlsUI();
+    }
+  }
+
+  function togglePauseCall() {
+    // 1) إيقاف مؤقت / استئناف لمكالمة Gemini Live بدون قطع الاتصال!
+    if (nova.liveActive) {
+      nova.callPaused = !nova.callPaused;
+      stopToolFiller();
+      if (nova.localStream) {
+        nova.localStream.getAudioTracks().forEach((t) => {
+          t.enabled = !nova.callPaused && !nova.micMuted;
+        });
+      }
+      syncAudioGain();
+      playAcousticCue(nova.callPaused ? "pause" : "resume");
+      if (nova.callPaused) {
+        setNovaState("paused", "المكالمة متوقفة مؤقتًا — اضغط «استئناف» للمتابعة فورًا");
+      } else {
+        setNovaState(nova.micMuted ? "idle" : "listening", "تم الاستئناف — أستمع إليك الآن!");
+      }
+      return;
+    }
+
+    // 2) إيقاف مؤقت / استئناف لصوت Gemini TTS في المحادثة النصية
+    if (nova.ttsAudioEl && nova.ttsAudioEl.src) {
+      if (nova.ttsPlaying && !nova.ttsPaused) {
+        nova.ttsAudioEl.pause();
+        nova.ttsPlaying = false;
+        nova.ttsPaused = true;
+        setNovaState("paused", "الصوت متوقف مؤقتًا — اضغط «استئناف»");
+      } else if (nova.ttsPaused) {
+        nova.ttsPaused = false;
+        nova.ttsAudioEl.play().catch(() => {});
+      }
+    }
   }
 
   // ---- معالجة أحداث Gemini Live الواردة عبر DataChannel "events" ----
@@ -783,9 +1066,12 @@
       return;
     }
 
-    // 2) مقاطعة الكلام (Barge-In): المستخدم تكلّم أثناء حديث نوفا
+    // 2) مقاطعة الكلام الفورية (Barge-In): المستخدم قاطع نوفا أثناء كلامه
     if (et === "output.interrupted") {
-      setNovaState("listening");
+      stopToolFiller();
+      if (!nova.callPaused) {
+        setNovaState("listening", "سمعتك — اتفضل كمّل كلامك…");
+      }
       return;
     }
 
@@ -870,7 +1156,22 @@
     if (callId && nova.handledCallIds[callId]) return;
     if (callId) nova.handledCallIds[callId] = true;
 
-    setNovaState("thinking", "أبحث في بيانات RULE BRIDGE الحقيقية…");
+    const toolStatusMap = {
+      search_real_jobs: "خليك معايا… بدوّرلك في الوظائف الحقيقية المفتوحة أهو",
+      start_voice_exam: "ثواني خليك معايا… بجهّزلك أسئلة الاختبار الصوتي أهو",
+      answer_voice_exam_question: "لحظة… بسجّل إجابتك وبحضرلك السؤال اللي بعده",
+      apply_to_job: "خليك معايا… بقدملك على الوظيفة وبيرفق شهاداتك أهو",
+      get_official_docs: "ثواني… بطلّعلك الأوراق الرسمية والخطوات أهو",
+      get_my_status: "ثواني… براجع طلباتك وشهاداتك على المنصة أهو",
+      get_team_members: "ثواني… بعرضلك فريق Easy Way أهو",
+    };
+    const busyText = toolStatusMap[toolName] || "خليك معايا… بجهّزلك البيانات الحقيقية أهو";
+    if (!nova.callPaused) {
+      setNovaState("thinking", busyText);
+      updateLiveCaption("bot", busyText);
+      playAcousticCue("working");
+      scheduleToolSpokenFiller(toolName);
+    }
 
     try {
       const out = await nova.ctx.api("/api/ai/nova/tool", {
@@ -883,6 +1184,8 @@
           verify_origin: location.origin,
         },
       });
+      stopToolFiller();
+      if (!nova.callPaused) playAcousticCue("ready");
 
       const uiP = out.ui_payload || {};
       if (Array.isArray(uiP.jobs) && uiP.jobs.length) {
@@ -953,6 +1256,7 @@
 
       if (uiP.mood === "happy") triggerHappyBrief();
     } catch (err) {
+      stopToolFiller();
       sendLiveEvent({
         event_type: "function_result",
         call_id: callId,
@@ -1253,20 +1557,21 @@
 
       // 1) قياس مستوى الصوت الحقيقي من Gemini Live أو Gemini TTS ومن ميكروفون المستخدم!
       let outAudioLevel = 0;
-      if (nova.liveActive && nova.remoteAnalyser && nova.remoteData) {
+      if (nova.liveActive && !nova.callPaused && nova.remoteAnalyser && nova.remoteData) {
         outAudioLevel = sampleAnalyserLevel(nova.remoteAnalyser, nova.remoteData);
-        if (outAudioLevel > 0.08 && nova.state !== "speaking") {
+        if (outAudioLevel > 0.06 && nova.state !== "speaking") {
+          stopToolFiller();
           setNovaState("speaking");
-        } else if (outAudioLevel <= 0.04 && nova.state === "speaking") {
+        } else if (outAudioLevel <= 0.035 && nova.state === "speaking") {
           setNovaState(nova.micMuted ? "idle" : "listening");
         }
-      } else if (nova.ttsPlaying && nova.ttsAnalyser && nova.ttsData) {
+      } else if (nova.ttsPlaying && !nova.ttsPaused && nova.ttsAnalyser && nova.ttsData) {
         outAudioLevel = sampleAnalyserLevel(nova.ttsAnalyser, nova.ttsData);
-      } else if (nova.ttsPlaying) {
+      } else if (nova.ttsPlaying && !nova.ttsPaused) {
         outAudioLevel = 0.35 + 0.3 * Math.sin(t * 14.5) + 0.2 * Math.sin(t * 22.3);
       }
 
-      if (nova.liveActive && !nova.micMuted && nova.micAnalyser && nova.micData) {
+      if (nova.liveActive && !nova.callPaused && !nova.micMuted && nova.micAnalyser && nova.micData) {
         const rawMic = sampleAnalyserLevel(nova.micAnalyser, nova.micData);
         nova.micLevel += (rawMic - nova.micLevel) * 0.32;
       } else {
@@ -1304,18 +1609,22 @@
         bodyRig.style.transform = `translateY(${dy.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
       }
 
-      // 3) رمش العين الطبيعي
+      // 3) رمش العين الطبيعي + وضع الاستراحة عند الإيقاف المؤقت
       let blinkAmt = 0;
-      if (nova.blinkStart < 0 && now >= nova.nextBlinkAt) nova.blinkStart = now;
-      if (nova.blinkStart >= 0) {
-        const dt = now - nova.blinkStart;
-        if (dt < 105) blinkAmt = dt / 105;
-        else if (dt < 145) blinkAmt = 1;
-        else if (dt < 270) blinkAmt = 1 - (dt - 145) / 125;
-        else {
-          blinkAmt = 0;
-          nova.blinkStart = -1;
-          nova.nextBlinkAt = now + (Math.random() < 0.16 ? 250 : 2700 + Math.random() * 3200);
+      if (nova.state === "paused") {
+        blinkAmt = 0.56;
+      } else {
+        if (nova.blinkStart < 0 && now >= nova.nextBlinkAt) nova.blinkStart = now;
+        if (nova.blinkStart >= 0) {
+          const dt = now - nova.blinkStart;
+          if (dt < 105) blinkAmt = dt / 105;
+          else if (dt < 145) blinkAmt = 1;
+          else if (dt < 270) blinkAmt = 1 - (dt - 145) / 125;
+          else {
+            blinkAmt = 0;
+            nova.blinkStart = -1;
+            nova.nextBlinkAt = now + (Math.random() < 0.16 ? 250 : 2700 + Math.random() * 3200);
+          }
         }
       }
 
@@ -1675,7 +1984,13 @@
           </div>
 
           <div class="nova-head-controls">
-            <button type="button" class="nova-ctrl-btn" id="nova-btn-gender" data-nova-act="toggle-gender" title="تبديل الصوت المصري (رجالي / نسائي)">
+            <button type="button" class="nova-ctrl-btn" id="nova-btn-theme" data-nova-act="toggle-theme" title="تبديل الوضع الفاتح والداكن">
+              ${ico(isPlatformDark() ? "sun" : "moon", 15)} <span>${isPlatformDark() ? "فاتح" : "داكن"}</span>
+            </button>
+            <button type="button" class="nova-ctrl-btn" id="nova-btn-boost" data-nova-act="cycle-boost" title="رفع مستوى الصوت (عادي / عالي + / مرتفع ++ للمعرض)">
+              ${ico("boost", 15)} <span>صوت عالي +</span>
+            </button>
+            <button type="button" class="nova-ctrl-btn" id="nova-btn-gender" data-nova-act="toggle-gender" title="تبديل الصوت المصري (رجالي جهوري / نسائي)">
               ${ico("user", 15)} <span>${nova.voiceGender === "female" ? "مصري نسائي" : "مصري رجالي"}</span>
             </button>
             <button type="button" class="nova-ctrl-btn ${nova.speakerMuted ? "is-muted" : ""}" id="nova-btn-mute" data-nova-act="toggle-mute" title="كتم أو تشغيل صوت نوفا">
@@ -1736,21 +2051,24 @@
               <div class="nova-stage-peek" id="nova-stage-peek" hidden></div>
             </div>
 
-            <!-- شريط التحكم السفلي للمكالمة (مصمم لراحة الإبهام على الموبايل) -->
+            <!-- شريط التحكم السفلي للمكالمة (مصمم لراحة الإبهام على الموبايل مع إيقاف مؤقت وكتم) -->
             <div class="nova-call-dock">
+              <button type="button" class="nova-call-secondary" id="nova-pause-btn" data-nova-act="toggle-pause" hidden>
+                ${ico("pause", 18)}<span>إيقاف مؤقت</span>
+              </button>
               <button type="button" class="nova-call-secondary" id="nova-mic-mute-btn" data-nova-act="toggle-mic-mute" hidden>
-                ${ico("mic", 20)}<span>كتم المايك</span>
+                ${ico("mic", 19)}<span>كتم</span>
               </button>
               <button type="button" class="nova-call-primary" id="nova-call-btn" data-nova-act="toggle-live-call">
                 ${ico("phone", 20)}<span>ابدأ مكالمة صوتية حية</span>
               </button>
             </div>
-            <div class="nova-hotkey-hint">محادثة طبيعية مباشرة بالعامية المصرية مع Gemini Live · يمكنك مقاطعته في أي لحظة</div>
+            <div class="nova-hotkey-hint">محادثة طبيعية مباشرة بالعامية المصرية · يمكنك مقاطعته أو إيقافه مؤقتًا في أي لحظة</div>
           </section>
 
           <!-- لوحة المحادثة الحية وكروت الوظائف -->
           <section class="nova-chat-pane">
-            <!-- شريط مصغر يظهر على الموبايل في تبويب المحادثة لسرعة بدء/العودة للمكالمة -->
+            <!-- شريط مصغر يظهر على الموبايل في تبويب المحادثة لسرعة بدء/إيقاف/العودة للمكالمة -->
             <div class="nova-chat-mini-bar">
               <img src="${AVATAR_SRC}" alt="NOVA" />
               <div style="min-width:0;flex:1">
@@ -1758,6 +2076,9 @@
                 <span id="nova-mini-status">جاهز للمكالمة الصوتية أو الكتابة</span>
               </div>
               <div class="nova-mini-bar-actions">
+                <button type="button" class="nova-mini-btn" id="nova-mini-pause-btn" data-nova-act="toggle-pause" hidden aria-label="إيقاف مؤقت">
+                  ${ico("pause", 14)}
+                </button>
                 <button type="button" class="nova-mini-btn" id="nova-mini-mic-btn" data-nova-act="toggle-mic-mute" hidden aria-label="كتم المايك">
                   ${ico("mic", 14)}
                 </button>
@@ -1785,6 +2106,7 @@
     document.body.appendChild(host);
     document.body.classList.add("nova-open");
 
+    syncNovaThemeUI();
     renderMessages();
     renderSuggestions();
     syncCallControlsUI();
@@ -1820,22 +2142,49 @@
         else startLiveVoiceCall();
       } else if (act === "toggle-mic-mute") {
         toggleLiveMicMute();
+      } else if (act === "toggle-pause") {
+        togglePauseCall();
+      } else if (act === "toggle-theme") {
+        if (nova.ctx && typeof nova.ctx.toggleTheme === "function") {
+          nova.ctx.toggleTheme();
+        } else {
+          const nextDark = !isPlatformDark();
+          try { localStorage.setItem(THEME_MODE_KEY, nextDark ? "dark" : "light"); } catch (err) {}
+          document.documentElement.classList.toggle("theme-dark", nextDark);
+        }
+        syncNovaThemeUI();
+      } else if (act === "cycle-boost") {
+        const order = ["normal", "high", "max"];
+        const nextIdx = (order.indexOf(nova.boostLevel) + 1) % order.length;
+        nova.boostLevel = order[nextIdx];
+        try { localStorage.setItem(BOOST_KEY, nova.boostLevel); } catch (err) {}
+        syncAudioGain();
+        syncCallControlsUI();
+        if (nova.ctx && nova.ctx.toast) {
+          const msgMap = {
+            normal: "مستوى صوت نوفا: عادي",
+            high: "مستوى صوت نوفا: عالي وواضح (+)",
+            max: "مستوى صوت نوفا: مرتفع جدًا للمعرض (++)",
+          };
+          nova.ctx.toast(msgMap[nova.boostLevel], "ok");
+        }
       } else if (act === "toggle-mute") {
         nova.speakerMuted = !nova.speakerMuted;
         try { localStorage.setItem(MUTE_KEY, nova.speakerMuted ? "1" : "0"); } catch (err) {}
-        if (nova.remoteAudioEl) nova.remoteAudioEl.muted = nova.speakerMuted;
+        syncAudioGain();
         if (nova.speakerMuted) stopTtsAudio();
         btn.classList.toggle("is-muted", nova.speakerMuted);
         btn.innerHTML = ico(nova.speakerMuted ? "volOff" : "volOn", 15);
       } else if (act === "toggle-gender") {
         nova.voiceGender = nova.voiceGender === "female" ? "male" : "female";
         try { localStorage.setItem(VOICE_PREF_KEY, nova.voiceGender); } catch (err) {}
+        syncAudioGain();
         btn.innerHTML = `${ico("user", 15)} <span>${nova.voiceGender === "female" ? "مصري نسائي" : "مصري رجالي"}</span>`;
         if (nova.liveActive) {
           endLiveVoiceCall(true);
           startLiveVoiceCall();
         } else if (nova.ctx && nova.ctx.toast) {
-          nova.ctx.toast(nova.voiceGender === "female" ? "تم اختيار صوت Gemini المصري النسائي" : "تم اختيار صوت Gemini المصري الرجالي", "ok");
+          nova.ctx.toast(nova.voiceGender === "female" ? "تم اختيار صوت Gemini المصري النسائي" : "تم اختيار صوت Gemini المصري الرجالي الجهوري", "ok");
         }
       } else if (act === "reset-chat") {
         endLiveVoiceCall(true);
@@ -1945,6 +2294,7 @@
       openNovaModal(ctx || this._defaultCtx);
     },
     close: closeNovaModal,
+    syncTheme: syncNovaThemeUI,
     isOpen: function () {
       return nova.open;
     },

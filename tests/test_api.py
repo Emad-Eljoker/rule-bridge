@@ -2893,6 +2893,51 @@ def test_v64_gemini_multi_key_failover_rotation(monkeypatch, tmp_path):
     ai_engine.clear_ai_runtime_caches()
 
 
+def test_v65_nova_loud_male_voice_wav_normalizer_and_barge_in():
+    import io as _io
+    import math as _math
+    import struct as _struct
+    import wave as _wave
+    from api.db import SessionLocal
+    from api.services import nova
+
+    # 1) التأكد من ترقية الصوت الرجالي إلى الصوت المصري الجهوري ar-eg-advisor-6
+    assert nova.NOVA_VOICES["male"]["id"] == "ar-eg-advisor-6"
+
+    # 2) التحقق من تطبيع شدة الصوت WAV: رفع ملف صوتي هادئ (-25 dBFS) لمستوى واضح (~-14 dBFS) بلا تشويش
+    sr = 16000
+    n_samples = 4000
+    quiet_amp = 2200  # ~ -23.5 dBFS
+    samples = [int(quiet_amp * _math.sin(2.0 * _math.pi * 440.0 * i / sr)) for i in range(n_samples)]
+    buf = _io.BytesIO()
+    with _wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(_struct.pack(f"<{n_samples}h", *samples))
+    quiet_wav = buf.getvalue()
+
+    boosted_wav = nova._normalize_wav_loudness(quiet_wav, "audio/wav", target_dbfs=-14.0)
+    with _wave.open(_io.BytesIO(boosted_wav), "rb") as wf2:
+        out_samples = _struct.unpack(f"<{wf2.getnframes()}h", wf2.readframes(wf2.getnframes()))
+    rms_before = _math.sqrt(sum(s * s for s in samples) / n_samples)
+    rms_after = _math.sqrt(sum(s * s for s in out_samples) / len(out_samples))
+    assert rms_after > rms_before * 2.0
+    assert max(abs(s) for s in out_samples) <= 32767
+
+    # 3) التأكد من وجود تعليمات المتابعة الصوتية (منع الصمت أثناء البحث) والمقاطعة في الـ System Instruction
+    with SessionLocal() as db:
+        sys_inst = nova.build_nova_system_instruction(None, db=db, for_live_voice=True)
+        assert "خليك معايا" in sys_inst
+        assert "مقاطعة" in sys_inst or "قاطعك" in sys_inst
+
+        # 4) بحث سريع في قاعدة البيانات المحلية أولاً بدون تعليق على مواقع خارجية
+        fast_out = nova.execute_nova_tool(db, tool_name="search_real_jobs", arguments={"query": "Frontend"})
+        assert fast_out["tool_result"]["found"] is True
+        assert len(fast_out["ui_payload"]["jobs"]) >= 1
+
+
+
 
 
 

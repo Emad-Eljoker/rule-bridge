@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
+import math
 import re
 import secrets
+import struct
+import wave
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -52,16 +56,70 @@ GEMINI_TTS_MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
 
 NOVA_VOICES: Dict[str, Dict[str, str]] = {
     "male": {
-        "id": "ar-eg-techagent-12",
-        "label": "صوت مصري رجالي (نوفا)",
+        "id": "ar-eg-advisor-6",
+        "fallback_id": "ar-eg-advisor-7",
+        "label": "صوت مصري رجالي جهوري (نوفا)",
         "language": "ar-EG",
     },
     "female": {
         "id": "ar-eg-techagent-6",
+        "fallback_id": "ar-eg-advisor-11",
         "label": "صوت مصري نسائي (نوفا)",
         "language": "ar-EG",
     },
 }
+
+
+def _normalize_wav_loudness(raw_bytes: bytes, mime_type: str = "audio/wav", target_dbfs: float = -14.0) -> bytes:
+    """يرفع ويوازن مستوى صوت ملفات WAV (16-bit PCM) لمستوى إذاعي واضح (-14 dBFS) بدون تشويش."""
+    if not raw_bytes or "wav" not in (mime_type or "").lower():
+        return raw_bytes
+    try:
+        with wave.open(io.BytesIO(raw_bytes), "rb") as wf:
+            n_channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            n_frames = wf.getnframes()
+            if sampwidth != 2 or n_frames <= 0 or n_frames > 2_400_000:
+                return raw_bytes
+            frames = wf.readframes(n_frames)
+        n_samples = len(frames) // 2
+        if n_samples <= 0:
+            return raw_bytes
+        samples = struct.unpack(f"<{n_samples}h", frames)
+        sq_sum = 0.0
+        for s in samples:
+            sq_sum += s * s
+        rms = math.sqrt(sq_sum / n_samples)
+        if rms < 40.0:
+            return raw_bytes
+        target_rms = 32768.0 * (10.0 ** (target_dbfs / 20.0))
+        gain = min(3.4, max(0.85, target_rms / rms))
+        if 0.96 <= gain <= 1.06:
+            return raw_bytes
+        ceiling = 30800.0
+        out_samples = []
+        for s in samples:
+            val = s * gain
+            if val > ceiling:
+                val = ceiling + (32700.0 - ceiling) * math.tanh((val - ceiling) / 6000.0)
+            elif val < -ceiling:
+                val = -ceiling - (32700.0 - ceiling) * math.tanh((-val - ceiling) / 6000.0)
+            iv = int(round(val))
+            if iv > 32767:
+                iv = 32767
+            elif iv < -32768:
+                iv = -32768
+            out_samples.append(iv)
+        out_buf = io.BytesIO()
+        with wave.open(out_buf, "wb") as out_wf:
+            out_wf.setnchannels(n_channels)
+            out_wf.setsampwidth(2)
+            out_wf.setframerate(framerate)
+            out_wf.writeframes(struct.pack(f"<{n_samples}h", *out_samples))
+        return out_buf.getvalue()
+    except Exception:
+        return raw_bytes
 
 _AR_LETTERS = ("أ", "ب", "ج", "د")
 
@@ -425,6 +483,9 @@ def build_nova_system_instruction(
         "- ممنوع تمامًا الصياغات المعلّبة زي «بصفتي نموذج ذكاء اصطناعي» أو «بتحمل عندي» بدون استدعاء الأداة!\n"
         f"- {voice_style}\n\n"
         "قواعد الأدوات والتجربة الاحترافية للمكفوفين (التزم بها بدقة 100%):\n"
+        "0. **المتابعة الصوتية المستمرة والمقاطعة الطبيعية (ممنوع الصمت!):**\n"
+        f"   - قبل ما تستدعي أي أداة (بحث وظائف، أوراق رسمية، بدء اختبار، تقديم، أو عرض الفريق)، قول فورًا جملة سريعة وودودة في أقل من ثانية بالعامية المصرية زي: «طيب خليك معايا يا {fname} أنا بدوّرلك أهو…» أو «ثواني خليك معايا بجهّزلك الاختبار حالاً…» وبعدها نفّذ الأداة وكمّل بالنتايج على طول، عشان المستخدم ما يحسّش إنك سكتّ أبداً!\n"
+        "   - لو المستخدم قاطعك وأنت بتتكلم عشان يغيّر السؤال أو يسأل حاجة جديدة، توقّف فورًا عن كلامك القديم وجاوب على طلبه الجديد بطلاقة وابتسامة بدون ما تعيد الكلام القديم.\n"
         "1. **عرض الوظائف فورًا:** أول ما المستخدم يقول «اظهرلي الوظائف» أو «وريني الوظائف في الشات» أو «إيه الوظائف المناسبة لي» أو يذكر أي مجال، "
         "لا تقل أبدًا «بتحمل عندي» وتقف — استدعِ فورًا أداة `search_real_jobs`! (اترك `query` فارغًا لو لم يحدد مسمى معيّن).\n"
         "2. **طريقة عرض الوظيفة صوتيًا:** أول ما ترجعلك الوظائف من `search_real_jobs`، الكروت بتظهر تلقائيًا في الشات وعلى الشاشة، "
@@ -604,11 +665,22 @@ def execute_nova_tool(
         cards: List[Dict[str, Any]] = []
         alternatives: List[Dict[str, Any]] = []
 
-        # 1) فحص قاعدة الوظائف المصرية أولاً (فوري وموثّق)
-        if pwd_only or remote_only or student_only or free_only or not clean_q:
+        # 1) فحص قاعدة الوظائف المصرية الموثّقة أولاً دائمًا (استجابة لحظية < 60ms لمنع أي صمت أثناء المكالمة الصوتية!)
+        res = jobs_service.search_jobs(
+            db,
+            q=clean_q,
+            student_only=student_only,
+            remote_only=remote_only,
+            pwd_only=pwd_only,
+            free_training_only=free_only,
+            profile_id=current_user.id if current_user else None,
+            user_email=current_user.email if current_user else None,
+        )
+        raw_jobs = (res.get("jobs") or [])[:3]
+        if not raw_jobs and clean_q and any((pwd_only, remote_only, student_only, free_only)):
             res = jobs_service.search_jobs(
                 db,
-                q=clean_q,
+                q="",
                 student_only=student_only,
                 remote_only=remote_only,
                 pwd_only=pwd_only,
@@ -617,21 +689,9 @@ def execute_nova_tool(
                 user_email=current_user.email if current_user else None,
             )
             raw_jobs = (res.get("jobs") or [])[:3]
-            if not raw_jobs and clean_q and any((pwd_only, remote_only, student_only, free_only)):
-                res = jobs_service.search_jobs(
-                    db,
-                    q="",
-                    student_only=student_only,
-                    remote_only=remote_only,
-                    pwd_only=pwd_only,
-                    free_training_only=free_only,
-                    profile_id=current_user.id if current_user else None,
-                    user_email=current_user.email if current_user else None,
-                )
-                raw_jobs = (res.get("jobs") or [])[:3]
-            cards = [_compact_job_card(j, i + 1) for i, j in enumerate(raw_jobs)]
+        cards = [_compact_job_card(j, i + 1) for i, j in enumerate(raw_jobs)]
 
-        # 2) لو فيه مسمى محدد -> بحث حي في الشركات المصرية + المنصات العالمية
+        # 2) لو لم نجد مطابقًا في القاعدة المحلية وذكر مسمى محددًا -> بحث حي في المنصات العالمية والبدائل
         if not cards and clean_q:
             live = live_jobs_service.smart_live_job_search(
                 db,
@@ -1286,6 +1346,7 @@ def create_nova_live_session(
         "generation_config": {
             "thinking_level": "minimal",
             "speech_config": [{"voice": v_meta["id"], "language": v_meta["language"]}],
+            "audio_config": {"start_of_speech_sensitivity": "high"},
         },
     }
 
@@ -1298,18 +1359,25 @@ def create_nova_live_session(
     for active_key in key_pool:
         headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
         try:
-            with httpx.Client(timeout=15.0) as client:
+            with httpx.Client(timeout=12.0) as client:
                 r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=create_payload)
                 last_status = r1.status_code
                 if r1.status_code == 400:
-                    # قد يكون الصوت المختار غير متاح، نجرب صوت Fola الافتراضي على نفس المفتاح
+                    # قد يكون الصوت أو audio_config غير مدعوم — نجرب الصوت الاحتياطي ثم Fola
                     fallback_payload = dict(create_payload)
                     fallback_payload["generation_config"] = {
                         "thinking_level": "minimal",
-                        "speech_config": [{"voice": "Fola", "language": "ar-EG"}],
+                        "speech_config": [{"voice": v_meta.get("fallback_id", "Fola"), "language": "ar-EG"}],
                     }
                     r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
                     last_status = r1.status_code
+                    if r1.status_code == 400:
+                        fallback_payload["generation_config"] = {
+                            "thinking_level": "minimal",
+                            "speech_config": [{"voice": "Fola", "language": "ar-EG"}],
+                        }
+                        r1 = client.post(GEMINI_V1BETA_INTERACTIONS_URL, headers=headers, json=fallback_payload)
+                        last_status = r1.status_code
 
                 if r1.status_code in {401, 403}:
                     mark_gemini_key_cooldown(active_key, 300.0)
@@ -1443,6 +1511,7 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
                             if isinstance(part, dict) and part.get("type") == "audio" and part.get("data"):
                                 raw_audio = base64.b64decode(part["data"])
                                 mime = str(part.get("mime_type") or "audio/wav")
+                                raw_audio = _normalize_wav_loudness(raw_audio, mime_type=mime, target_dbfs=-14.0)
                                 if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
                                     _TTS_CACHE.popitem(last=False)
                                 _TTS_CACHE[cache_key] = (raw_audio, mime)

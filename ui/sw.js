@@ -1,4 +1,4 @@
-const CACHE = "rulebridge-shell-v36";
+const CACHE = "rulebridge-shell-v37";
 const ASSETS = ["./", "index.html", "styles.css", "nova.js", "app.js", "assets/nova-avatar.jpg", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -14,11 +14,31 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || event.request.url.includes("/api/")) return;
+  const reqUrl = new URL(event.request.url);
+  const isNav = event.request.mode === "navigate" || reqUrl.pathname.endsWith("/") || reqUrl.pathname.endsWith("index.html");
+
+  if (isNav) {
+    event.respondWith(
+      fetch(event.request).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+        return res;
+      }).catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Stale-While-Revalidate للأصول الثابتة (styles.css / app.js / nova.js / الصور) لفتح شبه لحظي!
   event.respondWith(
-    fetch(event.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
-      return res;
-    }).catch(() => caches.match(event.request))
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => cached);
+      return cached || networkFetch;
+    })
   );
 });
