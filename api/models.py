@@ -507,3 +507,22 @@ class GeneratedExam(Base):
     ai_powered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by_profile_id: Mapped[Optional[str]] = mapped_column(String(32), index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)
+
+
+class NovaMemory(Base):
+    """الذاكرة المهنية الدائمة لمساعد NOVA لكل مستخدم (تُحفظ في SQLite / Neon PostgreSQL عبر الجلسات)."""
+
+    __tablename__ = "nova_memories"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "memory_key", name="uq_nova_memory_user_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("user_profiles.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(32), default="goal", index=True, nullable=False)
+    memory_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(24), default="auto", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, index=True, nullable=False)

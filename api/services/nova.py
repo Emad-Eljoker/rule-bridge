@@ -24,7 +24,7 @@ import secrets
 import struct
 import wave
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 from fastapi import HTTPException
@@ -37,9 +37,11 @@ from . import ai_studio as ai_studio_service
 from . import guide as guide_service
 from . import jobs as jobs_service
 from . import live_jobs as live_jobs_service
+from . import nova_memory as nova_memory_service
 from . import team as team_service
 from .ai_engine import (
     GEMINI_INTERACTIONS_URL,
+    _MODEL_COOLDOWN_UNTIL,
     _extract_gemini_steps,
     get_gemini_runtime_credentials,
     get_gemini_runtime_key_pool,
@@ -299,6 +301,32 @@ NOVA_TOOLS: List[Dict[str, Any]] = [
         ),
         "parameters": {"type": "object", "properties": {}},
     },
+    {
+        "type": "function",
+        "name": "save_user_memory",
+        "description": (
+            "Persist an important career preference, target role, expected salary, learning goal, or accessibility preference into the user's long-term RULE BRIDGE memory "
+            "so NOVA remembers it in future sessions. Call this when the user asks you to remember something or shares a clear career goal/salary/work preference."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "enum": ["goal", "salary", "preference", "skill", "exam_note", "accessibility", "fact"],
+                },
+                "memory_key": {
+                    "type": "string",
+                    "description": "Short snake_case key such as 'career_goal', 'target_salary', 'work_mode_pref', 'preferred_city'.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Concise Arabic summary of the fact to remember (never store passwords or national ID numbers).",
+                },
+            },
+            "required": ["content"],
+        },
+    },
 ]
 
 
@@ -472,6 +500,8 @@ def build_nova_system_instruction(
             + "\n(عندما يسألك أحد عن الفريق أو من صنع المشروع، اذكرهم بفخر ووضوح واستدعِ أداة `get_team_members` لعرض بطاقاتهم وصورهم في الشات!)"
         )
 
+    memory_ctx = nova_memory_service.build_memory_prompt_block(db, current_user)
+
     voice_style = (
         "أنت الآن في مكالمة صوتية حية (Real-Time Voice Call) مع المستخدم وتدعم المكفوفين بالكامل بالصوت. "
         "ردودك قصيرة، واضحة، ودافئة باللهجة المصرية الطبيعية. لا تقرأ روابط URL أو رموز أو نجوم ماركداون."
@@ -502,12 +532,13 @@ def build_nova_system_instruction(
         "   - بعد كل إجابة، ادّيله رد سريع ولطيف في جملة واحدة واقرأ السؤال اللي بعده فورًا.\n"
         "   - لما يخلص آخر سؤال، هتطلعله شهادة QR حقيقية من النظام — باركله بالدرجة ورقم الشهادة، واسأله لو يحب تقدّم له دلوقتي على الوظيفة والشهادة تترفق معاها تلقائيًا!\n"
         "4. **التقديم الصوتي الفعلي:** لو قال «قدّم لي» أو «آه قدّم»: استدعِ فورًا `apply_to_job` وأخبره برقم الطلب الحقيقي.\n"
-        "5. **الأوراق الرسمية والحساب:** استدعِ `get_official_docs` لأي ورق رسمي مصري، و`get_my_status` لحالة طلباته وشهاداته، و`open_platform_feature` للكورسات والـ CV.\n"
+        "5. **الأوراق الرسمية والحساب والذاكرة:** استدعِ `get_official_docs` لأي ورق رسمي مصري، و`get_my_status` لحالة طلباته وشهاداته، و`open_platform_feature` للكورسات والـ CV، و`save_user_memory` لحفظ أي هدف مهني أو راتب مستهدف أو تفضيل مهم يذكره المستخدم لتذكّره في الجلسات القادمة.\n"
         "6. ممنوع تمامًا اختلاق وظائف أو شركات غير موجودة في نتيجة الأدوات، وممنوع الإيموجي.\n\n"
         "بيانات المستخدم الحالي:\n"
         + "\n".join(profile_lines)
         + recent_jobs_ctx
         + exam_ctx
+        + memory_ctx
         + team_ctx
     )
 
@@ -962,6 +993,19 @@ def execute_nova_tool(
             meta_info = {}
         linked_job_id = str(meta_info.get("job_id") or "")
 
+        if current_user is not None:
+            nova_memory_service.upsert_user_memory(
+                db,
+                current_user,
+                category="exam_note",
+                memory_key=f"exam_{row.id.lower()}",
+                content=(
+                    f"نتيجة اختبار «{row.job_title}»: {cert.get('score')}/{cert.get('total_questions')} "
+                    f"({cert.get('percentage')}%) — {'ناجح بشهادة ' + str(cert.get('cert_code')) if cert.get('passed') else 'يحتاج تقوية إضافية'}."
+                ),
+                source="auto",
+            )
+
         return {
             "tool_result": {
                 "ok": True,
@@ -1309,6 +1353,34 @@ def execute_nova_tool(
             },
         }
 
+    # ---- أداة 9: حفظ حقيقة أو هدف في الذاكرة المهنية الدائمة للمستخدم ----
+    if name == "save_user_memory":
+        content = str(args.get("content") or "").strip()
+        cat = str(args.get("category") or "fact").strip()
+        mkey = str(args.get("memory_key") or "").strip()
+        if current_user is None:
+            return {
+                "tool_result": {"ok": False, "reason": "login_required", "message": "يجب تسجيل الدخول لحفظ الذاكرة المهنية الدائمة."},
+                "ui_payload": {"intent": "memory_login_needed", "mood": "idle"},
+            }
+        saved_item = nova_memory_service.upsert_user_memory(
+            db, current_user, category=cat, memory_key=mkey, content=content, source="tool"
+        )
+        if not saved_item:
+            return {
+                "tool_result": {"ok": False, "message": "لم يتم حفظ المعلومة (تأكد أنها واضحة ولا تحتوي بيانات سرية)."},
+                "ui_payload": {},
+            }
+        return {
+            "tool_result": {"ok": True, "saved": saved_item},
+            "ui_payload": {
+                "intent": "memory_saved",
+                "mood": "happy",
+                "saved_memories": [saved_item],
+                "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي خطة تطوير", "حضّرني للإنترفيو"],
+            },
+        }
+
     return {"tool_result": {"error": f"Unknown tool: {name}"}, "ui_payload": {}}
 
 
@@ -1528,8 +1600,123 @@ def synthesize_nova_tts(text: str, voice_gender: str = "male") -> Tuple[bytes, s
 
 
 # ---------------------------------------------------------------------------
-# 7) المحادثة المباشرة مع Gemini + Native Function Calling (للنص أو الاحتياطي)
+# 7) موجّه الموديلات الذكي NOVA 4.0 (Smart Cognitive Router) + البث الحي SSE
 # ---------------------------------------------------------------------------
+
+_DEEP_REASONING_MARKERS = (
+    "خطة", "خطه", "مخطط", "استراتيجية", "قارن", "مقارنة", "الفرق بين",
+    "راجع الـ cv", "راجع السي في", "طور الـ cv", "تحسين السيرة", "مراجعة السيرة",
+    "إنترفيو", "انترفيو", "مقابلة", "حضّرني", "حضرني", "تدريب مقابلة",
+    "بالتفصيل", "اشرحلي بالتفصيل", "ليه", "لماذا", "أفضل مسار", "افضل مسار",
+    "خريطة طريق", "خارطة طريق", "استشارة", "نصيحة مهنية", "تقييم مهاراتي",
+    "compare", "strategy", "roadmap", "interview", "review my cv", "career plan", "analyze",
+)
+
+
+def classify_nova_task_tier(message: str, requested_mode: str = "auto") -> str:
+    """يحدد هل الطلب يحتاج «تفكيرًا عميقًا» (deep) أم «استجابة فورية سريعة» (fast)."""
+    mode = (requested_mode or "auto").strip().lower()
+    if mode in ("deep", "fast"):
+        return mode
+    msg = (message or "").strip()
+    low = msg.lower()
+    if len(msg) >= 95:
+        return "deep"
+    if any(marker in low for marker in _DEEP_REASONING_MARKERS):
+        return "deep"
+    return "fast"
+
+
+def _select_nova_models_for_tier(
+    tier: str,
+    base_cascade: List[str],
+) -> List[Tuple[str, Optional[Dict[str, Any]]]]:
+    """يرتّب الموديلات حسب نوع المهمة مع استبعاد الموديلات المهدّأة (مثل limit: 0 على الباقة المجانية)."""
+    import time as _time
+
+    if tier == "deep":
+        raw_plan: List[Tuple[str, Optional[Dict[str, Any]]]] = [
+            ("gemini-4-neon", None),
+            ("gemini-4-hydrogen", None),
+            ("gemini-3.5-flash-lite", {"thinking_level": "medium"}),
+            ("gemini-helium", None),
+            ("gemini-3.1-flash-lite", None),
+        ]
+    else:
+        raw_plan = [
+            ("gemini-3.5-flash-lite", {"thinking_level": "minimal"}),
+            ("gemini-3.1-flash-lite", None),
+            ("gemini-helium", None),
+            ("gemini-4-hydrogen", None),
+        ]
+
+    for m in base_cascade or []:
+        if not any(pm == m for pm, _ in raw_plan):
+            raw_plan.append((m, None))
+
+    now = _time.monotonic()
+    healthy = [pair for pair in raw_plan if now >= _MODEL_COOLDOWN_UNTIL.get(pair[0], 0.0)]
+    cooled = [pair for pair in raw_plan if pair not in healthy]
+    return (healthy + cooled)[:4]
+
+
+def _model_badge_label(model_name: str, tier: str) -> str:
+    m = (model_name or "").lower()
+    if "4-carbon" in m:
+        return "Gemini 4 Carbon · تفكير فائق"
+    if "4-neon" in m:
+        return "Gemini 4 Neon · تفكير عميق"
+    if "4-hydrogen" in m:
+        return "Gemini 4 · تحليل عميق" if tier == "deep" else "Gemini 4 · ذكي"
+    if "helium" in m:
+        return "Gemini Helium · متوازن"
+    if "3.5-flash-lite" in m:
+        return "Gemini 3.5 · تفكير عميق" if tier == "deep" else "Gemini 3.5 · فوري"
+    if "3.1-flash-lite" in m:
+        return "Gemini 3.1 · سريع"
+    return "NOVA · محلي"
+
+
+def _is_model_tier_limit_zero(resp: httpx.Response) -> bool:
+    """يكشف أخطاء 429 الناتجة عن عدم تفعيل الموديل على الباقة (limit: 0) حتى لا نُهدّئ مفتاح API نفسه."""
+    try:
+        txt = (resp.text or "").lower()
+        return "limit: 0" in txt or "free tier" in txt
+    except Exception:
+        return False
+
+
+def _build_chat_user_input(message: str, history: List[Dict[str, str]]) -> str:
+    hist_lines = []
+    for h in (history or [])[-8:]:
+        role_lbl = "المستخدم" if h.get("role") == "user" else "نوفا"
+        txt = str(h.get("content") or "").strip()
+        if txt:
+            hist_lines.append(f"{role_lbl}: {txt[:500]}")
+    if hist_lines:
+        return "سجل المحادثة السابقة:\n" + "\n".join(hist_lines) + f"\n\nرسالة المستخدم الآن:\n{message}"
+    return message
+
+
+def _synthesize_tool_fallback_reply(merged_ui: Dict[str, Any]) -> str:
+    if merged_ui.get("voice_exam"):
+        ve = merged_ui["voice_exam"]
+        if ve.get("status") == "completed" and ve.get("certificate"):
+            c = ve["certificate"]
+            return f"ألف مبروك! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وكود شهادتك الموثّقة بـ QR هو {c['cert_code']}!"
+        if ve.get("current_question"):
+            cq = ve["current_question"]
+            return f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
+    if merged_ui.get("applied_application"):
+        ap = merged_ui["applied_application"]
+        return f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
+    if merged_ui.get("jobs"):
+        top = merged_ui["jobs"][0]
+        return f"لقيتلك وظيفة مناسبة جدًا: {top['title']} منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
+    if merged_ui.get("saved_memories"):
+        mem = merged_ui["saved_memories"][0]
+        return f"تمام، حفظت المعلومة دي في ذاكرتك الدائمة عندي: {mem.get('content', '')}"
+    return "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
 
 
 def _call_direct_gemini_agent(
@@ -1541,18 +1728,14 @@ def _call_direct_gemini_agent(
     active_exam_id: Optional[str],
     verify_origin: Optional[str],
     current_user: Optional[UserProfile],
+    reasoning_mode: str = "auto",
 ) -> Optional[Dict[str, Any]]:
     key_pool, cascade = get_gemini_runtime_key_pool()
     if not key_pool or not cascade:
         return None
 
-    preferred = []
-    for m in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-helium", "gemini-4-hydrogen"):
-        if m in cascade and m not in preferred:
-            preferred.append(m)
-    for m in cascade:
-        if m not in preferred:
-            preferred.append(m)
+    tier = classify_nova_task_tier(message, reasoning_mode)
+    model_plan = _select_nova_models_for_tier(tier, cascade)
 
     sys_inst = build_nova_system_instruction(
         current_user,
@@ -1561,23 +1744,12 @@ def _call_direct_gemini_agent(
         active_exam_id=active_exam_id,
         for_live_voice=False,
     )
-
-    hist_lines = []
-    for h in (history or [])[-8:]:
-        role_lbl = "المستخدم" if h.get("role") == "user" else "نوفا"
-        txt = str(h.get("content") or "").strip()
-        if txt:
-            hist_lines.append(f"{role_lbl}: {txt[:500]}")
-    if hist_lines:
-        user_input = "سجل المحادثة السابقة:\n" + "\n".join(hist_lines) + f"\n\nرسالة المستخدم الآن:\n{message}"
-    else:
-        user_input = message
+    user_input = _build_chat_user_input(message, history)
 
     for active_key in key_pool:
         headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
-        for model_name in preferred[:3]:
-            req_timeout = 18.0 if "flash-lite" in model_name else 7.0
-            gen_cfg = {"thinking_level": "minimal"} if model_name == "gemini-3.5-flash-lite" else None
+        for model_name, gen_cfg in model_plan:
+            req_timeout = 24.0 if tier == "deep" else (16.0 if "flash-lite" in model_name else 10.0)
             try:
                 with httpx.Client(timeout=req_timeout) as client:
                     body1: Dict[str, Any] = {
@@ -1594,6 +1766,9 @@ def _call_direct_gemini_agent(
                         mark_gemini_key_cooldown(active_key, 300.0)
                         break
                     if r1.status_code == 429:
+                        if _is_model_tier_limit_zero(r1):
+                            mark_gemini_model_cooldown(model_name, 3600.0)
+                            continue
                         mark_gemini_key_cooldown(active_key, 90.0)
                         break
                     if r1.status_code in {500, 502, 503, 504}:
@@ -1614,6 +1789,8 @@ def _call_direct_gemini_agent(
                         return {
                             "engine": "gemini_direct",
                             "model": model_name,
+                            "reasoning_tier": tier,
+                            "model_badge": _model_badge_label(model_name, tier),
                             "intent": "conversation",
                             "mood": "happy" if any(w in reply_clean for w in ("أهلاً", "أهلا", "ممتاز", "رائع", "مبروك")) else "idle",
                             "reply_text": reply_clean,
@@ -1629,6 +1806,7 @@ def _call_direct_gemini_agent(
                         "jobs": [],
                         "action": None,
                         "suggestions": [],
+                        "saved_memories": [],
                     }
                     fn_results_input: List[Dict[str, Any]] = []
                     cur_jobs = list(last_jobs)
@@ -1654,6 +1832,8 @@ def _call_direct_gemini_agent(
                         if "active_exam_id" in ui_p:
                             cur_exam_id = ui_p["active_exam_id"]
                             merged_ui["active_exam_id"] = ui_p["active_exam_id"]
+                        if ui_p.get("saved_memories"):
+                            merged_ui["saved_memories"].extend(ui_p["saved_memories"])
                         for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam", "team_members"):
                             if ui_p.get(k) is not None:
                                 merged_ui[k] = ui_p[k]
@@ -1686,26 +1866,13 @@ def _call_direct_gemini_agent(
                         reply_clean = strip_emojis(reply_raw).strip()
 
                     if not reply_clean:
-                        if merged_ui.get("voice_exam"):
-                            ve = merged_ui["voice_exam"]
-                            if ve.get("status") == "completed" and ve.get("certificate"):
-                                c = ve["certificate"]
-                                reply_clean = f"ألف مبروك! نتيجتك {c['score']} من {c['total_questions']} ({c['percentage']}%) وكود شهادتك الموثّقة بـ QR هو {c['cert_code']}!"
-                            elif ve.get("current_question"):
-                                cq = ve["current_question"]
-                                reply_clean = f"السؤال {cq['question_number']} من {cq['total_questions']}: {cq['question']} — " + " | ".join(cq["options_spoken"])
-                        elif merged_ui.get("applied_application"):
-                            ap = merged_ui["applied_application"]
-                            reply_clean = f"تم التقديم بنجاح على وظيفة {ap['job_title']} في {ap['company_name']} برقم طلب {ap['id']}!"
-                        elif merged_ui.get("jobs"):
-                            top = merged_ui["jobs"][0]
-                            reply_clean = f"لقيتلك وظيفة مناسبة جدًا: {top['title']} منزلاها شركة {top['company_name']} على {top['platform_label']}. تحب أقدّم لك فيها دلوقتي ولا نعمل الاختبار الأول بالصوت؟"
-                        else:
-                            reply_clean = "تم تنفيذ طلبك بنجاح! قولي تحب نعمل إيه بعد كده؟"
+                        reply_clean = _synthesize_tool_fallback_reply(merged_ui)
 
                     return {
                         "engine": "gemini_direct",
                         "model": model_name,
+                        "reasoning_tier": tier,
+                        "model_badge": _model_badge_label(model_name, tier),
                         "intent": merged_ui.get("intent", "conversation"),
                         "mood": merged_ui.get("mood", "happy"),
                         "reply_text": reply_clean,
@@ -1718,6 +1885,7 @@ def _call_direct_gemini_agent(
                         "applied_application": merged_ui.get("applied_application"),
                         "alternatives": merged_ui.get("alternatives"),
                         "action": merged_ui.get("action"),
+                        "saved_memories": merged_ui.get("saved_memories", []),
                         "suggestions": merged_ui.get("suggestions") or ["اعرض وظائف أخرى", "بناء Basic ATS CV"],
                     }
             except httpx.TimeoutException:
@@ -1727,6 +1895,403 @@ def _call_direct_gemini_agent(
                 continue
 
     return None
+
+
+def _sse_frame(event_name: str, payload: Dict[str, Any]) -> str:
+    return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _consume_gemini_sse_stream(
+    resp: httpx.Response,
+    on_text_chunk: Any = None,
+) -> Tuple[str, str, List[Dict[str, Any]]]:
+    """يقرأ تدفق SSE من Gemini Interactions API ويستخرج (interaction_id, النص الكامل, قائمة function_calls)."""
+    interaction_id = ""
+    text_parts: List[str] = []
+    step_types: Dict[int, str] = {}
+    pending_fcs: Dict[int, Dict[str, Any]] = {}
+    collected_fcs: List[Dict[str, Any]] = []
+
+    for raw_line in resp.iter_lines():
+        if not raw_line or not raw_line.startswith("data:"):
+            continue
+        data_str = raw_line[5:].strip()
+        if not data_str or data_str == "[DONE]":
+            continue
+        try:
+            ev = json.loads(data_str)
+        except Exception:
+            continue
+        if not isinstance(ev, dict):
+            continue
+
+        et = str(ev.get("event_type") or "")
+        if et == "interaction.created":
+            inter = ev.get("interaction") or {}
+            if isinstance(inter, dict) and inter.get("id"):
+                interaction_id = str(inter["id"])
+        elif et == "interaction.completed":
+            inter = ev.get("interaction") or {}
+            if isinstance(inter, dict) and inter.get("id") and not interaction_id:
+                interaction_id = str(inter["id"])
+        elif et == "step.start":
+            idx = int(ev.get("index", 0))
+            step = ev.get("step") or {}
+            if isinstance(step, dict):
+                st_type = str(step.get("type") or "")
+                step_types[idx] = st_type
+                if st_type == "function_call":
+                    pending_fcs[idx] = {
+                        "id": str(step.get("id") or step.get("call_id") or ""),
+                        "name": str(step.get("name") or ""),
+                        "arguments": step.get("arguments") if isinstance(step.get("arguments"), dict) else {},
+                        "raw_args": "",
+                    }
+        elif et == "step.delta":
+            idx = int(ev.get("index", 0))
+            delta = ev.get("delta") or {}
+            if not isinstance(delta, dict):
+                continue
+            st_type = step_types.get(idx, "")
+            if st_type == "model_output" and delta.get("type") == "text":
+                chunk = strip_emojis(delta.get("text") or "")
+                if chunk:
+                    text_parts.append(chunk)
+                    if on_text_chunk:
+                        on_text_chunk(chunk)
+            elif st_type == "function_call" or idx in pending_fcs:
+                fc = pending_fcs.setdefault(idx, {"id": "", "name": "", "arguments": {}, "raw_args": ""})
+                if delta.get("id") or delta.get("call_id"):
+                    fc["id"] = str(delta.get("id") or delta.get("call_id"))
+                if delta.get("name"):
+                    fc["name"] = str(delta.get("name"))
+                if isinstance(delta.get("arguments"), str):
+                    fc["raw_args"] += delta["arguments"]
+                elif isinstance(delta.get("arguments"), dict):
+                    fc["arguments"] = delta["arguments"]
+        elif et == "step.stop":
+            idx = int(ev.get("index", 0))
+            if idx in pending_fcs:
+                fc = pending_fcs.pop(idx)
+                if fc.get("raw_args") and not fc.get("arguments"):
+                    try:
+                        fc["arguments"] = json.loads(fc["raw_args"])
+                    except Exception:
+                        fc["arguments"] = {}
+                if fc.get("name"):
+                    collected_fcs.append({"id": fc["id"], "name": fc["name"], "arguments": fc["arguments"]})
+
+    for fc in pending_fcs.values():
+        if fc.get("name"):
+            collected_fcs.append({"id": fc["id"], "name": fc["name"], "arguments": fc.get("arguments") or {}})
+
+    return interaction_id, "".join(text_parts).strip(), collected_fcs
+
+
+def stream_nova_chat_events(
+    db: Session,
+    *,
+    message: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    last_jobs: Optional[List[Dict[str, Any]]] = None,
+    active_exam_id: Optional[str] = None,
+    verify_origin: Optional[str] = None,
+    current_user: Optional[UserProfile] = None,
+    reasoning_mode: str = "auto",
+) -> Iterator[str]:
+    """بث حي كلمة بكلمة (SSE) لمحادثة NOVA 4.0 مع موجّه الموديلات الذكي والذاكرة الدائمة والأدوات."""
+    msg = (message or "").strip()
+    prev_jobs = list(last_jobs or [])
+    auto_memories = nova_memory_service.extract_and_save_memories_from_text(db, current_user, msg)
+    tier = classify_nova_task_tier(msg, reasoning_mode)
+
+    key_pool, cascade = get_gemini_runtime_key_pool()
+    if key_pool and cascade:
+        model_plan = _select_nova_models_for_tier(tier, cascade)
+        sys_inst = build_nova_system_instruction(
+            current_user,
+            last_jobs=prev_jobs,
+            db=db,
+            active_exam_id=active_exam_id,
+            for_live_voice=False,
+        )
+        user_input = _build_chat_user_input(msg, list(history or []))
+
+        for active_key in key_pool:
+            headers = {"x-goog-api-key": active_key, "Content-Type": "application/json"}
+            for model_name, gen_cfg in model_plan:
+                badge = _model_badge_label(model_name, tier)
+                req_timeout = 24.0 if tier == "deep" else (16.0 if "flash-lite" in model_name else 12.0)
+                body1: Dict[str, Any] = {
+                    "model": model_name,
+                    "system_instruction": sys_inst,
+                    "input": user_input,
+                    "tools": NOVA_TOOLS,
+                    "stream": True,
+                    "store": True,
+                }
+                if gen_cfg:
+                    body1["generation_config"] = gen_cfg
+
+                try:
+                    with httpx.Client(timeout=req_timeout) as client:
+                        with client.stream("POST", GEMINI_INTERACTIONS_URL, headers=headers, json=body1) as sr1:
+                            if sr1.status_code in {401, 403}:
+                                mark_gemini_key_cooldown(active_key, 300.0)
+                                break
+                            if sr1.status_code == 429:
+                                err_body = sr1.read().decode("utf-8", errors="ignore").lower()
+                                if "limit: 0" in err_body or "free tier" in err_body:
+                                    mark_gemini_model_cooldown(model_name, 3600.0)
+                                    continue
+                                mark_gemini_key_cooldown(active_key, 90.0)
+                                break
+                            if sr1.status_code in {500, 502, 503, 504}:
+                                mark_gemini_model_cooldown(model_name, 120.0)
+                                continue
+                            if sr1.status_code != 200:
+                                continue
+
+                            yield _sse_frame("meta", {
+                                "model": model_name,
+                                "reasoning_tier": tier,
+                                "model_badge": badge,
+                                "saved_memories": auto_memories,
+                            })
+
+                            streamed_chunks: List[str] = []
+                            inter_id = ""
+                            step_types: Dict[int, str] = {}
+                            pending_fcs: Dict[int, Dict[str, Any]] = {}
+                            collected_fcs: List[Dict[str, Any]] = []
+
+                            for raw_line in sr1.iter_lines():
+                                if not raw_line or not raw_line.startswith("data:"):
+                                    continue
+                                data_str = raw_line[5:].strip()
+                                if not data_str or data_str == "[DONE]":
+                                    continue
+                                try:
+                                    ev = json.loads(data_str)
+                                except Exception:
+                                    continue
+                                if not isinstance(ev, dict):
+                                    continue
+                                et = str(ev.get("event_type") or "")
+                                if et in ("interaction.created", "interaction.completed"):
+                                    inter = ev.get("interaction") or {}
+                                    if isinstance(inter, dict) and inter.get("id"):
+                                        inter_id = str(inter["id"])
+                                elif et == "step.start":
+                                    idx = int(ev.get("index", 0))
+                                    step = ev.get("step") or {}
+                                    if isinstance(step, dict):
+                                        st_type = str(step.get("type") or "")
+                                        step_types[idx] = st_type
+                                        if st_type == "function_call":
+                                            pending_fcs[idx] = {
+                                                "id": str(step.get("id") or step.get("call_id") or ""),
+                                                "name": str(step.get("name") or ""),
+                                                "arguments": step.get("arguments") if isinstance(step.get("arguments"), dict) else {},
+                                                "raw_args": "",
+                                            }
+                                elif et == "step.delta":
+                                    idx = int(ev.get("index", 0))
+                                    delta = ev.get("delta") or {}
+                                    if not isinstance(delta, dict):
+                                        continue
+                                    st_type = step_types.get(idx, "")
+                                    if st_type == "model_output" and delta.get("type") == "text":
+                                        piece = strip_emojis(delta.get("text") or "")
+                                        if piece:
+                                            streamed_chunks.append(piece)
+                                            yield _sse_frame("delta", {"text": piece})
+                                    elif st_type == "function_call" or idx in pending_fcs:
+                                        fc = pending_fcs.setdefault(idx, {"id": "", "name": "", "arguments": {}, "raw_args": ""})
+                                        if delta.get("id") or delta.get("call_id"):
+                                            fc["id"] = str(delta.get("id") or delta.get("call_id"))
+                                        if delta.get("name"):
+                                            fc["name"] = str(delta.get("name"))
+                                        if isinstance(delta.get("arguments"), str):
+                                            fc["raw_args"] += delta["arguments"]
+                                        elif isinstance(delta.get("arguments"), dict):
+                                            fc["arguments"] = delta["arguments"]
+                                elif et == "step.stop":
+                                    idx = int(ev.get("index", 0))
+                                    if idx in pending_fcs:
+                                        fc = pending_fcs.pop(idx)
+                                        if fc.get("raw_args") and not fc.get("arguments"):
+                                            try:
+                                                fc["arguments"] = json.loads(fc["raw_args"])
+                                            except Exception:
+                                                fc["arguments"] = {}
+                                        if fc.get("name"):
+                                            collected_fcs.append({"id": fc["id"], "name": fc["name"], "arguments": fc["arguments"]})
+
+                        for fc in pending_fcs.values():
+                            if fc.get("name"):
+                                collected_fcs.append({"id": fc["id"], "name": fc["name"], "arguments": fc.get("arguments") or {}})
+
+                        if not collected_fcs:
+                            reply_clean = "".join(streamed_chunks).strip()
+                            if not reply_clean:
+                                continue
+                            mem_count = len(nova_memory_service.list_user_memories(db, current_user, limit=25))
+                            yield _sse_frame("done", {
+                                "engine": "gemini_direct",
+                                "model": model_name,
+                                "reasoning_tier": tier,
+                                "model_badge": badge,
+                                "intent": "conversation",
+                                "mood": "happy" if any(w in reply_clean for w in ("أهلاً", "أهلا", "ممتاز", "رائع", "مبروك")) else "idle",
+                                "reply_text": reply_clean,
+                                "speech_text": _clean_for_speech(reply_clean),
+                                "jobs": [],
+                                "action": None,
+                                "saved_memories": auto_memories,
+                                "memory_count": mem_count,
+                                "suggestions": ["اظهرلي الوظائف المناسبة لي", "اعمل لي اختبار صوتي", "حضّرني للإنترفيو", "ورق كعب العمل"],
+                            })
+                            return
+
+                        # تنفيذ الأدوات ثم بث الرد النهائي حيًا كلمة بكلمة!
+                        yield _sse_frame("status", {"text": "خليك معايا… بجهّزلك البيانات الحقيقية أهو"})
+                        merged_ui: Dict[str, Any] = {
+                            "intent": "conversation",
+                            "mood": "happy",
+                            "jobs": [],
+                            "action": None,
+                            "suggestions": [],
+                            "saved_memories": list(auto_memories),
+                        }
+                        fn_results_input: List[Dict[str, Any]] = []
+                        cur_jobs = list(prev_jobs)
+                        cur_exam_id = active_exam_id
+
+                        for fc in collected_fcs[:3]:
+                            exec_out = execute_nova_tool(
+                                db,
+                                tool_name=str(fc.get("name") or ""),
+                                arguments=fc.get("arguments") if isinstance(fc.get("arguments"), dict) else {},
+                                last_jobs=cur_jobs,
+                                active_exam_id=cur_exam_id,
+                                verify_origin=verify_origin,
+                                current_user=current_user,
+                            )
+                            ui_p = exec_out.get("ui_payload") or {}
+                            if ui_p.get("jobs"):
+                                cur_jobs = ui_p["jobs"]
+                                merged_ui["jobs"] = ui_p["jobs"]
+                            if "active_exam_id" in ui_p:
+                                cur_exam_id = ui_p["active_exam_id"]
+                                merged_ui["active_exam_id"] = ui_p["active_exam_id"]
+                            if ui_p.get("saved_memories"):
+                                merged_ui["saved_memories"].extend(ui_p["saved_memories"])
+                            for k in ("intent", "mood", "action", "official_doc", "applied_application", "alternatives", "voice_exam", "team_members"):
+                                if ui_p.get(k) is not None:
+                                    merged_ui[k] = ui_p[k]
+                            if ui_p.get("suggestions"):
+                                merged_ui["suggestions"] = ui_p["suggestions"]
+                            fn_results_input.append({
+                                "type": "function_result",
+                                "call_id": str(fc.get("id") or ""),
+                                "name": str(fc.get("name") or ""),
+                                "result": json.dumps(exec_out.get("tool_result") or {}, ensure_ascii=False),
+                            })
+
+                        streamed_turn2: List[str] = []
+                        if inter_id:
+                            body2: Dict[str, Any] = {
+                                "model": model_name,
+                                "previous_interaction_id": inter_id,
+                                "system_instruction": sys_inst,
+                                "tools": NOVA_TOOLS,
+                                "input": fn_results_input,
+                                "stream": True,
+                                "store": False,
+                            }
+                            if gen_cfg:
+                                body2["generation_config"] = gen_cfg
+                            with client.stream("POST", GEMINI_INTERACTIONS_URL, headers=headers, json=body2) as sr2:
+                                if sr2.status_code == 200:
+                                    st2_types: Dict[int, str] = {}
+                                    for raw_line in sr2.iter_lines():
+                                        if not raw_line or not raw_line.startswith("data:"):
+                                            continue
+                                        ds = raw_line[5:].strip()
+                                        if not ds or ds == "[DONE]":
+                                            continue
+                                        try:
+                                            ev2 = json.loads(ds)
+                                        except Exception:
+                                            continue
+                                        if not isinstance(ev2, dict):
+                                            continue
+                                        et2 = str(ev2.get("event_type") or "")
+                                        if et2 == "step.start":
+                                            s2 = ev2.get("step") or {}
+                                            if isinstance(s2, dict):
+                                                st2_types[int(ev2.get("index", 0))] = str(s2.get("type") or "")
+                                        elif et2 == "step.delta":
+                                            i2 = int(ev2.get("index", 0))
+                                            d2 = ev2.get("delta") or {}
+                                            if st2_types.get(i2) == "model_output" and isinstance(d2, dict) and d2.get("type") == "text":
+                                                piece2 = strip_emojis(d2.get("text") or "")
+                                                if piece2:
+                                                    streamed_turn2.append(piece2)
+                                                    yield _sse_frame("delta", {"text": piece2})
+
+                        reply_clean = "".join(streamed_turn2).strip() or "".join(streamed_chunks).strip()
+                        if not reply_clean:
+                            reply_clean = _synthesize_tool_fallback_reply(merged_ui)
+                            yield _sse_frame("delta", {"text": reply_clean})
+
+                        mem_count = len(nova_memory_service.list_user_memories(db, current_user, limit=25))
+                        yield _sse_frame("done", {
+                            "engine": "gemini_direct",
+                            "model": model_name,
+                            "reasoning_tier": tier,
+                            "model_badge": badge,
+                            "intent": merged_ui.get("intent", "conversation"),
+                            "mood": merged_ui.get("mood", "happy"),
+                            "reply_text": reply_clean,
+                            "speech_text": _clean_for_speech(reply_clean),
+                            "jobs": merged_ui.get("jobs", []),
+                            "voice_exam": merged_ui.get("voice_exam"),
+                            "team_members": merged_ui.get("team_members"),
+                            "active_exam_id": merged_ui.get("active_exam_id", cur_exam_id),
+                            "official_doc": merged_ui.get("official_doc"),
+                            "applied_application": merged_ui.get("applied_application"),
+                            "alternatives": merged_ui.get("alternatives"),
+                            "action": merged_ui.get("action"),
+                            "saved_memories": merged_ui.get("saved_memories", []),
+                            "memory_count": mem_count,
+                            "suggestions": merged_ui.get("suggestions") or ["اعرض وظائف أخرى", "بناء Basic ATS CV"],
+                        })
+                        return
+                except httpx.TimeoutException:
+                    mark_gemini_model_cooldown(model_name, 60.0)
+                    continue
+                except Exception:
+                    continue
+
+    # خط الدفاع الأوفلاين المدمج (يُبث بسلاسة حتى لو انقطع الإنترنت أو المفتاح)
+    fb = _offline_fallback_nova(
+        db,
+        message=msg,
+        last_jobs=prev_jobs,
+        active_exam_id=active_exam_id,
+        verify_origin=verify_origin,
+        current_user=current_user,
+    )
+    fb["reasoning_tier"] = tier
+    fb["model_badge"] = "NOVA · محلي سريع"
+    fb["saved_memories"] = auto_memories
+    fb["memory_count"] = len(nova_memory_service.list_user_memories(db, current_user, limit=25))
+    yield _sse_frame("meta", {"model": fb.get("model", "rule-bridge-local"), "reasoning_tier": tier, "model_badge": fb["model_badge"], "saved_memories": auto_memories})
+    if fb.get("reply_text"):
+        yield _sse_frame("delta", {"text": fb["reply_text"]})
+    yield _sse_frame("done", fb)
 
 
 # ---------------------------------------------------------------------------
@@ -1879,9 +2444,12 @@ def nova_chat(
     active_exam_id: Optional[str] = None,
     verify_origin: Optional[str] = None,
     current_user: Optional[UserProfile] = None,
+    reasoning_mode: str = "auto",
 ) -> Dict[str, Any]:
     msg = (message or "").strip()
     prev_jobs = list(last_jobs or [])
+    auto_memories = nova_memory_service.extract_and_save_memories_from_text(db, current_user, msg)
+    tier = classify_nova_task_tier(msg, reasoning_mode)
 
     direct = _call_direct_gemini_agent(
         db,
@@ -1891,11 +2459,15 @@ def nova_chat(
         active_exam_id=active_exam_id,
         verify_origin=verify_origin,
         current_user=current_user,
+        reasoning_mode=reasoning_mode,
     )
     if direct is not None:
+        all_saved = list(auto_memories) + list(direct.get("saved_memories") or [])
+        direct["saved_memories"] = all_saved
+        direct["memory_count"] = len(nova_memory_service.list_user_memories(db, current_user, limit=25))
         return direct
 
-    return _offline_fallback_nova(
+    fb = _offline_fallback_nova(
         db,
         message=msg,
         last_jobs=prev_jobs,
@@ -1903,3 +2475,8 @@ def nova_chat(
         verify_origin=verify_origin,
         current_user=current_user,
     )
+    fb["reasoning_tier"] = tier
+    fb["model_badge"] = "NOVA · محلي سريع"
+    fb["saved_memories"] = auto_memories
+    fb["memory_count"] = len(nova_memory_service.list_user_memories(db, current_user, limit=25))
+    return fb

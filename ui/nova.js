@@ -65,6 +65,9 @@
     sun: '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/>',
     moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
     boost: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="19" y1="9" x2="19" y2="15"/><line x1="16" y1="12" x2="22" y2="12"/>',
+    brain: '<path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   };
 
   function ico(name, size) {
@@ -121,6 +124,11 @@
     handledCallIds: {},
     captionRole: "",
     captionText: "",
+    // ---- حالة الذكاء متعدد الموديلات والذاكرة الدائمة (NOVA 4.0 Core) ----
+    reasoningMode: "auto", // "auto" | "deep" | "fast"
+    memoryOpen: false,
+    memories: [],
+    memoryCount: 0,
     // ---- حالة المتابعة الصوتية أثناء البحث + حماية المايك أثناء الكتابة ----
     toolFillerTimer: 0,
     fillerAudioEl: null,
@@ -506,6 +514,97 @@
     if (chatDot) {
       chatDot.hidden = nova.unreadChatBadge <= 0;
       chatDot.textContent = String(nova.unreadChatBadge);
+    }
+
+    const memCountEl = document.getElementById("nova-mem-count");
+    if (memCountEl) {
+      memCountEl.hidden = nova.memoryCount <= 0;
+      memCountEl.textContent = String(nova.memoryCount);
+    }
+    const modeBtn = document.getElementById("nova-btn-mode");
+    if (modeBtn) {
+      const mLabels = { auto: "ذكي تلقائي", deep: "تفكير عميق", fast: "رد سريع" };
+      modeBtn.classList.toggle("is-deep", nova.reasoningMode === "deep");
+      modeBtn.innerHTML = `${ico(nova.reasoningMode === "deep" ? "brain" : "zap", 13)} <span>${mLabels[nova.reasoningMode] || "ذكي تلقائي"}</span>`;
+    }
+  }
+
+  // ---- إدارة الذاكرة المهنية الدائمة (NOVA 4.0 Persistent Career Memory) ----
+  async function loadNovaMemories() {
+    if (!nova.ctx) return;
+    try {
+      const data = await nova.ctx.api("/api/ai/nova/memories");
+      nova.memories = Array.isArray(data.items) ? data.items : [];
+      nova.memoryCount = Number(data.count || nova.memories.length || 0);
+      syncCallControlsUI();
+      if (nova.memoryOpen) renderMemoryPanel();
+    } catch (e) {}
+  }
+
+  function renderMemoryPanel() {
+    const panel = document.getElementById("nova-memory-panel");
+    if (!panel) return;
+    panel.hidden = !nova.memoryOpen;
+    if (!nova.memoryOpen) return;
+
+    const signedIn = Boolean(nova.ctx && nova.ctx.getProfile && nova.ctx.getProfile());
+    if (!signedIn) {
+      panel.innerHTML = `
+        <div class="nova-mem-head">
+          <b>${ico("brain", 15)} الذاكرة المهنية الدائمة (NOVA 4.0)</b>
+          <button type="button" class="nova-mini-btn" data-nova-act="toggle-memory">${ico("close", 13)}</button>
+        </div>
+        <div class="nova-mem-empty">سجّل دخولك لحسابك حتى يتذكّر نوفا أهدافك المهنية وراتبك المستهدف ونتائج اختباراتك في كل مرة تعود فيها.</div>`;
+      return;
+    }
+
+    const listHtml = nova.memories.length
+      ? nova.memories.map((m) => `
+          <div class="nova-mem-item">
+            <div style="min-width:0;flex:1">
+              <span class="nova-mem-cat">${escHtml(m.category_label || m.category)}</span>
+              <div class="nova-mem-txt">${escHtml(m.content)}</div>
+            </div>
+            <button type="button" class="nova-mem-del" data-nova-act="delete-memory" data-mem-id="${m.id}" title="حذف من الذاكرة" aria-label="حذف من الذاكرة">
+              ${ico("trash", 13)}
+            </button>
+          </div>`).join("")
+      : `<div class="nova-mem-empty">لا توجد معلومات محفوظة بعد — اذكر هدفك المهني أو راتبك المستهدف في المحادثة، أو أضف ملاحظة هنا وسيتذكّرها نوفا دائمًا!</div>`;
+
+    panel.innerHTML = `
+      <div class="nova-mem-head">
+        <b>${ico("brain", 15)} الذاكرة المهنية الدائمة (${nova.memories.length})</b>
+        <button type="button" class="nova-mini-btn" data-nova-act="toggle-memory">${ico("close", 13)}</button>
+      </div>
+      <div class="nova-mem-list">${listHtml}</div>
+      <form class="nova-mem-form" id="nova-mem-add-form">
+        <input type="text" id="nova-mem-input" maxlength="240" placeholder="أضف معلومة يتذكّرها نوفا عنك دائمًا (مثل: أفضّل شغل أونلاين بـ React)…" />
+        <button type="submit" class="nova-mini-btn primary">حفظ</button>
+      </form>`;
+
+    const mForm = document.getElementById("nova-mem-add-form");
+    if (mForm) {
+      mForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const inp = document.getElementById("nova-mem-input");
+        const val = inp ? inp.value.trim() : "";
+        if (val.length < 4) return;
+        inp.disabled = true;
+        try {
+          const out = await nova.ctx.api("/api/ai/nova/memories", {
+            method: "POST",
+            body: { category: "fact", content: val },
+          });
+          nova.memories = Array.isArray(out.items) ? out.items : nova.memories;
+          nova.memoryCount = Number(out.count || nova.memories.length);
+          syncCallControlsUI();
+          renderMemoryPanel();
+          if (nova.ctx.toast) nova.ctx.toast("تم الحفظ في ذاكرة نوفا الدائمة!", "ok");
+        } catch (err) {
+          if (nova.ctx.toast) nova.ctx.toast(err.message || "تعذر حفظ المعلومة", "err");
+          inp.disabled = false;
+        }
+      });
     }
   }
 
@@ -1450,8 +1549,63 @@
   }
 
   // =========================================================================
-  // إرسال رسالة نصية (إما داخل المكالمة الحية أو عبر Gemini Direct Chat + TTS)
+  // إرسال رسالة نصية مع بث حي كلمة بكلمة (SSE Token Streaming + Smart Router)
   // =========================================================================
+
+  function finalizeAssistantPayload(res, streamIdx) {
+    if (Array.isArray(res.jobs) && res.jobs.length) {
+      nova.lastJobs = res.jobs;
+    }
+    if ("active_exam_id" in res) {
+      nova.activeExamId = res.active_exam_id || "";
+    }
+    if (Array.isArray(res.suggestions) && res.suggestions.length) {
+      nova.suggestions = res.suggestions;
+    }
+    if (typeof res.memory_count === "number") {
+      nova.memoryCount = res.memory_count;
+      if (nova.memoryOpen) loadNovaMemories();
+    }
+
+    const replyTxt = res.reply_text || "تم استلام رسالتك بنجاح.";
+    const finalMsg = {
+      role: "assistant",
+      content: replyTxt,
+      speech: res.speech_text || replyTxt,
+      jobs: res.jobs || [],
+      voice_exam: res.voice_exam || null,
+      team_members: res.team_members || null,
+      official_doc: res.official_doc || null,
+      action: res.action || null,
+      applied_application: res.applied_application || null,
+      saved_memories: res.saved_memories || [],
+      model: res.model || "",
+      model_badge: res.model_badge || "",
+      reasoning_tier: res.reasoning_tier || "",
+      streaming: false,
+    };
+
+    if (typeof streamIdx === "number" && streamIdx >= 0 && nova.messages[streamIdx]) {
+      nova.messages[streamIdx] = finalMsg;
+    } else {
+      nova.messages.push(finalMsg);
+    }
+
+    renderMessages();
+    renderSuggestions();
+    syncCallControlsUI();
+    updateLiveCaption("bot", replyTxt);
+    renderVoiceStagePeek(res);
+
+    const moodAfter = res.mood === "happy" ? "happy" : "idle";
+    if (!nova.speakerMuted) {
+      speakWithGeminiTts(res.speech_text || replyTxt, moodAfter);
+    } else if (moodAfter === "happy") {
+      triggerHappyBrief();
+    } else {
+      setNovaState("idle");
+    }
+  }
 
   async function sendToNova(rawText) {
     const text = String(rawText || "").trim();
@@ -1474,67 +1628,108 @@
     stopTtsAudio();
     nova.busySending = true;
     nova.messages.push({ role: "user", content: text });
-    renderMessages();
-    updateLiveCaption("user", text);
-    setNovaState("thinking");
-
     const historyPayload = nova.messages
       .filter((m) => !m.isCardOnly && m.content)
       .slice(-9, -1)
       .map((m) => ({ role: m.role, content: String(m.content || "").slice(0, 600) }));
 
+    // إنشاء فقاعة بث حي فورية لعرض الكلمات لحظيًا فور وصولها
+    const streamMsg = {
+      role: "assistant",
+      content: "",
+      streaming: true,
+      model_badge: nova.reasoningMode === "deep" ? "تفكير عميق…" : "NOVA 4.0…",
+    };
+    nova.messages.push(streamMsg);
+    const streamIdx = nova.messages.length - 1;
+    renderMessages();
+    updateLiveCaption("user", text);
+    setNovaState("thinking");
+
+    const reqBody = {
+      message: text,
+      history: historyPayload,
+      last_jobs: nova.lastJobs || [],
+      active_exam_id: nova.activeExamId || null,
+      verify_origin: location.origin,
+      reasoning_mode: nova.reasoningMode || "auto",
+    };
+
     try {
-      const res = await nova.ctx.api("/api/ai/nova/chat", {
+      const base = nova.ctx.apiBase ? nova.ctx.apiBase() : "";
+      const tok = nova.ctx.getToken ? nova.ctx.getToken() : "";
+      const hdrs = { "Content-Type": "application/json", "Accept": "text/event-stream" };
+      if (tok) hdrs["Authorization"] = "Bearer " + tok;
+
+      const resp = await fetch(base + "/api/ai/nova/chat-stream", {
         method: "POST",
-        body: {
-          message: text,
-          history: historyPayload,
-          last_jobs: nova.lastJobs || [],
-          active_exam_id: nova.activeExamId || null,
-          verify_origin: location.origin,
-        },
+        headers: hdrs,
+        body: JSON.stringify(reqBody),
       });
 
-      if (Array.isArray(res.jobs) && res.jobs.length) {
-        nova.lastJobs = res.jobs;
-      }
-      if ("active_exam_id" in res) {
-        nova.activeExamId = res.active_exam_id || "";
-      }
-      if (Array.isArray(res.suggestions) && res.suggestions.length) {
-        nova.suggestions = res.suggestions;
+      if (!resp.ok || !resp.body || typeof resp.body.getReader !== "function") {
+        // احتياطي تلقائي للمسار غير المتدفق
+        const res = await nova.ctx.api("/api/ai/nova/chat", { method: "POST", body: reqBody });
+        finalizeAssistantPayload(res, streamIdx);
+        return;
       }
 
-      const replyTxt = res.reply_text || "تم استلام رسالتك بنجاح.";
-      nova.messages.push({
-        role: "assistant",
-        content: replyTxt,
-        speech: res.speech_text || replyTxt,
-        jobs: res.jobs || [],
-        voice_exam: res.voice_exam || null,
-        team_members: res.team_members || null,
-        official_doc: res.official_doc || null,
-        action: res.action || null,
-        applied_application: res.applied_application || null,
-        model: res.model || "",
-      });
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      let curEvent = "message";
+      let donePayload = null;
 
-      renderMessages();
-      renderSuggestions();
-      updateLiveCaption("bot", replyTxt);
-      renderVoiceStagePeek(res);
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buf += decoder.decode(chunk.value, { stream: true });
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() || "";
 
-      const moodAfter = res.mood === "happy" ? "happy" : "idle";
-      if (!nova.speakerMuted) {
-        speakWithGeminiTts(res.speech_text || replyTxt, moodAfter);
-      } else if (moodAfter === "happy") {
-        triggerHappyBrief();
+        for (let i = 0; i < lines.length; i += 1) {
+          const ln = lines[i];
+          if (!ln) {
+            curEvent = "message";
+            continue;
+          }
+          if (ln.startsWith("event:")) {
+            curEvent = ln.slice(6).trim();
+          } else if (ln.startsWith("data:")) {
+            const rawData = ln.slice(5).trim();
+            if (!rawData) continue;
+            try {
+              const evData = JSON.parse(rawData);
+              if (curEvent === "meta") {
+                if (evData.model_badge) streamMsg.model_badge = evData.model_badge;
+                if (evData.reasoning_tier) streamMsg.reasoning_tier = evData.reasoning_tier;
+                if (Array.isArray(evData.saved_memories) && evData.saved_memories.length) {
+                  streamMsg.saved_memories = evData.saved_memories;
+                }
+                renderMessages(true);
+              } else if (curEvent === "status" && evData.text) {
+                setNovaState("thinking", evData.text);
+                updateLiveCaption("bot", evData.text);
+              } else if (curEvent === "delta" && evData.text) {
+                streamMsg.content += evData.text;
+                renderMessages(true);
+                updateLiveCaption("bot", streamMsg.content);
+              } else if (curEvent === "done") {
+                donePayload = evData;
+              }
+            } catch (parseErr) {}
+          }
+        }
+      }
+
+      if (donePayload) {
+        finalizeAssistantPayload(donePayload, streamIdx);
       } else {
-        setNovaState("idle");
+        finalizeAssistantPayload({ reply_text: streamMsg.content || "تم استلام رسالتك بنجاح." }, streamIdx);
       }
     } catch (err) {
       const errMsg = "عذرًا، حصلت مشكلة مؤقتة في الاتصال. جرّب تبعت تاني بعد ثواني.";
-      nova.messages.push({ role: "assistant", content: errMsg, speech: errMsg });
+      nova.messages[streamIdx] = { role: "assistant", content: errMsg, speech: errMsg, streaming: false };
       renderMessages();
       setNovaState("idle");
       if (nova.ctx && nova.ctx.toast) nova.ctx.toast(err.message || errMsg, "err");
@@ -1996,15 +2191,29 @@
         }
       }
 
+      if (Array.isArray(m.saved_memories) && m.saved_memories.length) {
+        extras += `
+          <div class="nova-mem-saved-pill" data-nova-act="toggle-memory">
+            ${ico("brain", 12)} <span>تم الحفظ في ذاكرة نوفا: ${escHtml(m.saved_memories[0].content || "")}</span>
+          </div>`;
+      }
+
+      const botHeaderLabel = isUser
+        ? "أنت"
+        : (m.model_badge ? `NOVA · ${m.model_badge}` : "NOVA · Gemini");
+      const contentHtml = m.content
+        ? escHtml(m.content).replace(/\n/g, "<br/>") + (m.streaming ? '<span class="nova-stream-caret"></span>' : "")
+        : (m.streaming ? '<span class="nova-stream-dots">جارٍ الصياغة…</span>' : "");
+
       return `
         <div class="nova-msg ${isUser ? "is-user" : "is-bot"}">
           ${!isUser ? `<img class="nova-msg-ico" src="${AVATAR_SRC}" alt="NOVA" />` : ""}
           <div class="nova-msg-bubble">
             <div class="nova-msg-meta">
-              <b>${isUser ? "أنت" : "NOVA · Gemini"}</b>
-              ${!isUser && m.speech && !nova.liveActive ? `<button type="button" class="nova-replay-btn" data-nova-act="replay" data-msg-idx="${mIdx}" title="استمع بصوت Gemini المصري">${ico("volOn", 12)}</button>` : ""}
+              <b>${escHtml(botHeaderLabel)}</b>
+              ${!isUser && m.speech && !nova.liveActive && !m.streaming ? `<button type="button" class="nova-replay-btn" data-nova-act="replay" data-msg-idx="${mIdx}" title="استمع بصوت Gemini المصري">${ico("volOn", 12)}</button>` : ""}
             </div>
-            <div class="nova-msg-text">${escHtml(m.content).replace(/\n/g, "<br/>")}</div>
+            <div class="nova-msg-text">${contentHtml}</div>
             ${extras}
           </div>
         </div>`;
@@ -2076,6 +2285,9 @@
           </div>
 
           <div class="nova-head-controls">
+            <button type="button" class="nova-ctrl-btn" id="nova-btn-memory" data-nova-act="toggle-memory" title="الذاكرة المهنية الدائمة لنوفا">
+              ${ico("brain", 15)} <span>الذاكرة</span><em class="nova-mem-badge" id="nova-mem-count" hidden>0</em>
+            </button>
             <button type="button" class="nova-ctrl-btn" id="nova-btn-theme" data-nova-act="toggle-theme" title="تبديل الوضع الفاتح والداكن">
               ${ico(isPlatformDark() ? "sun" : "moon", 15)} <span>${isPlatformDark() ? "فاتح" : "داكن"}</span>
             </button>
@@ -2180,9 +2392,17 @@
               </div>
             </div>
 
+            <!-- لوحة الذاكرة المهنية الدائمة (NOVA 4.0 Persistent Memory Drawer) -->
+            <div class="nova-memory-panel" id="nova-memory-panel" hidden></div>
+
             <div class="nova-messages" id="nova-messages" aria-live="polite"></div>
 
-            <div class="nova-sugs" id="nova-sugs"></div>
+            <div class="nova-sugs-bar">
+              <button type="button" class="nova-mode-pill" id="nova-btn-mode" data-nova-act="cycle-mode" title="تبديل مستوى الذكاء: تلقائي / تفكير عميق / رد سريع">
+                ${ico("zap", 13)} <span>ذكي تلقائي</span>
+              </button>
+              <div class="nova-sugs" id="nova-sugs"></div>
+            </div>
 
             <form class="nova-input-row" id="nova-chat-form">
               <input type="text" id="nova-text-input" autocomplete="off"
@@ -2203,8 +2423,9 @@
     renderSuggestions();
     syncCallControlsUI();
     startAnimationLoop();
-    // تجهيز مقطع «طيب خليك معايا، أنا بدوّرلك أهو» مسبقًا فور فتح الاستوديو ليكون جاهزًا في 0ms!
+    // تجهيز مقطع «طيب خليك معايا، أنا بدوّرلك أهو» مسبقًا + تحميل الذاكرة المهنية الدائمة!
     prewarmEgyptianFillerClip();
+    loadNovaMemories();
 
     // تتبع خفيف لحركة الماوس على الديسكتوب
     host.addEventListener("mousemove", (e) => {
@@ -2238,6 +2459,35 @@
         toggleLiveMicMute();
       } else if (act === "toggle-pause") {
         togglePauseCall();
+      } else if (act === "toggle-memory") {
+        nova.memoryOpen = !nova.memoryOpen;
+        if (nova.memoryOpen) {
+          setMobileTab("chat");
+          loadNovaMemories();
+        }
+        renderMemoryPanel();
+      } else if (act === "delete-memory") {
+        const mid = Number(btn.getAttribute("data-mem-id"));
+        if (mid && nova.ctx) {
+          nova.ctx.api(`/api/ai/nova/memories/${mid}`, { method: "DELETE" }).then((out) => {
+            nova.memories = Array.isArray(out.items) ? out.items : nova.memories.filter((x) => x.id !== mid);
+            nova.memoryCount = Number(out.count != null ? out.count : nova.memories.length);
+            syncCallControlsUI();
+            renderMemoryPanel();
+          }).catch(() => {});
+        }
+      } else if (act === "cycle-mode") {
+        const order = ["auto", "deep", "fast"];
+        nova.reasoningMode = order[(order.indexOf(nova.reasoningMode) + 1) % order.length];
+        syncCallControlsUI();
+        if (nova.ctx && nova.ctx.toast) {
+          const labels = {
+            auto: "موجّه الذكاء التلقائي: يختار تلقائيًا بين الرد الفوري والتفكير العميق",
+            deep: "وضع التفكير العميق (Gemini 4 / Deep Thinking): للخطط المهنية والمقابلات والـ CV",
+            fast: "وضع السرعة الفائقة: إجابات فورية سريعة",
+          };
+          nova.ctx.toast(labels[nova.reasoningMode], "ok");
+        }
       } else if (act === "toggle-theme") {
         if (nova.ctx && typeof nova.ctx.toggleTheme === "function") {
           nova.ctx.toggleTheme();

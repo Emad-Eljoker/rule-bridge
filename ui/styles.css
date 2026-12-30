@@ -8650,3 +8650,228 @@ body,
     background: #f8fafc;
   }
 }
+
+/* ==========================================================================
+   NOVA 4.0 Core — Live SSE Streaming, Reasoning Mode & Persistent Memory (v7.0)
+   ========================================================================== */
+
+.nova-mem-badge {
+  font-style: normal;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0ea5e9;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+.nova-mem-badge[hidden] { display: none !important; }
+
+.nova-memory-panel {
+  background: #081429;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 250px;
+  flex: 0 0 auto;
+}
+.nova-memory-panel[hidden] { display: none !important; }
+.nova-mem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #e0f2fe;
+  font-size: 0.84rem;
+}
+.nova-mem-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.nova-mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 128px;
+}
+.nova-mem-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+.nova-mem-cat {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+  margin-bottom: 3px;
+}
+.nova-mem-txt {
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+.nova-mem-del {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.nova-mem-del:hover { background: rgba(239, 68, 68, 0.32); color: #ffffff; }
+.nova-mem-empty {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+.nova-mem-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.nova-mem-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #0d1c34;
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.nova-mem-saved-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nova-sugs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 7px;
+  border-top: 1px solid rgba(56, 189, 248, 0.14);
+  background: #081224;
+  flex: 0 0 auto;
+}
+.nova-sugs-bar .nova-sugs {
+  border-top: 0;
+  background: transparent;
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nova-mode-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.16);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nova-mode-pill.is-deep {
+  background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);
+  border-color: #818cf8;
+  color: #ffffff;
+}
+
+.nova-stream-caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: #38bdf8;
+  animation: novaCaretBlink 0.75s infinite;
+}
+.nova-stream-dots {
+  color: #93c5fd;
+  font-size: 0.84rem;
+}
+@keyframes novaCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+
+/* تنسيق لوحة الذاكرة وشريط الذكاء في الوضع الفاتح */
+.nova-studio-modal[data-theme="light"] .nova-memory-panel {
+  background: #eff6ff;
+  border-bottom-color: #bfdbfe;
+}
+.nova-studio-modal[data-theme="light"] .nova-mem-head { color: #0f172a; }
+.nova-studio-modal[data-theme="light"] .nova-mem-item {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+.nova-studio-modal[data-theme="light"] .nova-mem-cat {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-mem-txt { color: #0f172a; }
+.nova-studio-modal[data-theme="light"] .nova-mem-empty { color: #475569; }
+.nova-studio-modal[data-theme="light"] .nova-mem-form input {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.nova-studio-modal[data-theme="light"] .nova-mem-saved-pill {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #047857;
+}
+.nova-studio-modal[data-theme="light"] .nova-sugs-bar {
+  background: #ffffff;
+  border-top-color: #e2e8f0;
+}
+.nova-studio-modal[data-theme="light"] .nova-mode-pill {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.nova-studio-modal[data-theme="light"] .nova-mode-pill.is-deep {
+  background: linear-gradient(135deg, #4f46e5 0%, #1d4ed8 100%);
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+.nova-studio-modal[data-theme="light"] .nova-stream-dots { color: #1d4ed8; }

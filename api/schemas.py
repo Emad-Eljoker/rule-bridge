@@ -828,6 +828,7 @@ class NovaChatIn(BaseModel):
     last_jobs: List[Dict[str, Any]] = Field(default_factory=list)
     active_exam_id: Optional[str] = Field(default=None, max_length=40)
     verify_origin: Optional[str] = Field(default=None, max_length=240)
+    reasoning_mode: Literal["auto", "fast", "deep"] = "auto"
 
     @field_validator("message")
     @classmethod
@@ -836,6 +837,12 @@ class NovaChatIn(BaseModel):
         if not cleaned:
             raise ValueError("يرجى قول أو كتابة رسالتك لنوفا أولاً")
         return cleaned
+
+
+class NovaMemoryCreateIn(BaseModel):
+    category: Literal["goal", "salary", "preference", "skill", "exam_note", "accessibility", "fact"] = "fact"
+    memory_key: str = Field(default="", max_length=64)
+    content: str = Field(min_length=4, max_length=280)
 
 
 class NovaLiveSessionIn(BaseModel):

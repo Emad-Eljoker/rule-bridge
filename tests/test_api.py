@@ -2937,6 +2937,93 @@ def test_v65_nova_loud_male_voice_wav_normalizer_and_barge_in():
         assert len(fast_out["ui_payload"]["jobs"]) >= 1
 
 
+def test_v70_nova4_cognitive_router_persistent_memory_and_sse_streaming():
+    import json as _json
+    from api.db import SessionLocal
+    from api.services import nova, nova_memory
+
+    # 1) موجّه الموديلات الذكي (Smart Cognitive Router)
+    assert nova.classify_nova_task_tier("أهلاً يا نوفا", "auto") == "fast"
+    assert nova.classify_nova_task_tier("اظهرلي الوظائف المتاحة", "auto") == "fast"
+    assert nova.classify_nova_task_tier("اعمل لي خطة تطوير ومقارنة بين Frontend وBackend للإنترفيو", "auto") == "deep"
+    assert nova.classify_nova_task_tier("أهلاً", "deep") == "deep"
+    assert nova.classify_nova_task_tier("قارن بين المسارات بالتفصيل", "fast") == "fast"
+
+    # 2) تسجيل مستخدم وتجربة الذاكرة المهنية الدائمة CRUD + حماية البيانات الحساسة
+    email = "nova4.memory@rulebridge.eg"
+    reg = client.post(
+        "/api/auth/register",
+        json={"full_name": "سلمى طارق", "email": email, "password": "Password123!", "role": "job_seeker"},
+    )
+    if reg.status_code == 201:
+        tok = reg.json()["token"]
+    else:
+        tok = client.post("/api/auth/login", json={"email": email, "password": "Password123!"}).json()["token"]
+    hdr = {"Authorization": f"Bearer {tok}"}
+
+    # إضافة معلومة يدويًا + التحقق من حجب الرقم القومي ورفض كلمات المرور
+    m_add = client.post(
+        "/api/ai/nova/memories",
+        headers=hdr,
+        json={"category": "goal", "memory_key": "career_goal", "content": "أستهدف وظيفة Frontend React أونلاين ورقمي 29901011234567"},
+    )
+    assert m_add.status_code == 200
+    saved_item = m_add.json()["saved"]
+    assert "[رقم محجوب]" in saved_item["content"]
+    assert "29901011234567" not in saved_item["content"]
+
+    m_bad = client.post(
+        "/api/ai/nova/memories",
+        headers=hdr,
+        json={"category": "fact", "content": "الباسورد بتاعي هو Secret123"},
+    )
+    assert m_bad.status_code == 422
+
+    # 3) أداة save_user_memory داخل مكالمة NOVA الحية
+    t_res = client.post(
+        "/api/ai/nova/tool",
+        headers=hdr,
+        json={
+            "tool_name": "save_user_memory",
+            "arguments": {"category": "salary", "memory_key": "target_salary", "content": "الراتب المستهدف 18 ألف جنيه"},
+        },
+    )
+    assert t_res.status_code == 200
+    assert t_res.json()["tool_result"]["ok"] is True
+
+    # التحقق من حقن الذاكرة الدائمة داخل System Instruction لـ NOVA
+    with SessionLocal() as db:
+        from api.models import UserProfile
+        from sqlalchemy import select as _sel
+
+        u = db.scalar(_sel(UserProfile).where(UserProfile.email == email))
+        sys_prompt = nova.build_nova_system_instruction(u, db=db, for_live_voice=True)
+        assert "الذاكرة المهنية الدائمة" in sys_prompt
+        assert "18 ألف جنيه" in sys_prompt
+
+    # 4) التحقق من البث الحي كلمة بكلمة SSE (POST /api/ai/nova/chat-stream) + الاستخراج التلقائي للذاكرة
+    sse_res = client.post(
+        "/api/ai/nova/chat-stream",
+        headers=hdr,
+        json={"message": "افتكر إني عايز شغل أونلاين فقط براتب 20000", "reasoning_mode": "auto"},
+    )
+    assert sse_res.status_code == 200
+    assert "text/event-stream" in sse_res.headers.get("content-type", "")
+    raw_sse = sse_res.text
+    assert "event: meta" in raw_sse
+    assert "event: delta" in raw_sse
+    assert "event: done" in raw_sse
+
+    # التحقق من حفظ الذاكرة تلقائيًا وإمكانية حذفها
+    mem_list = client.get("/api/ai/nova/memories", headers=hdr).json()
+    assert mem_list["count"] >= 2
+    del_id = mem_list["items"][0]["id"]
+    del_res = client.delete(f"/api/ai/nova/memories/{del_id}", headers=hdr)
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+
+
 
 
 

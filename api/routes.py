@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from . import schemas
@@ -58,6 +59,7 @@ from .services import jobs as jobs_service
 from .services import live_jobs as live_jobs_service
 from .services import notifications as notifications_service
 from .services import nova as nova_service
+from .services import nova_memory as nova_memory_service
 from .services import profiles as profiles_service
 from .services import rules as rules_service
 from .services import sources as sources_service
@@ -185,6 +187,7 @@ def ai_nova_chat(
         active_exam_id=payload.active_exam_id,
         verify_origin=origin,
         current_user=current_user,
+        reasoning_mode=payload.reasoning_mode,
     )
     _log_user_action(
         db,
@@ -192,10 +195,87 @@ def ai_nova_chat(
         action="nova_voice_interaction",
         entity_type="nova",
         entity_id=str(res.get("intent") or "chat"),
-        summary=f"محادثة مع NOVA ({res.get('engine', 'gemini')}): «{payload.message[:80]}»",
-        details={"intent": res.get("intent"), "model": res.get("model"), "jobs_count": len(res.get("jobs") or [])},
+        summary=f"محادثة مع NOVA ({res.get('model_badge') or res.get('engine', 'gemini')}): «{payload.message[:80]}»",
+        details={
+            "intent": res.get("intent"),
+            "model": res.get("model"),
+            "reasoning_tier": res.get("reasoning_tier"),
+            "jobs_count": len(res.get("jobs") or []),
+        },
     )
     return res
+
+
+@router.post("/ai/nova/chat-stream", tags=["المساعد الذكي AI"], summary="بث نصي فوري (SSE Token Streaming) مع موجّه الموديلات الذكي NOVA 4.0")
+def ai_nova_chat_stream(
+    payload: schemas.NovaChatIn,
+    request: Request,
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    history_dicts = [{"role": t.role, "content": t.content} for t in (payload.history or [])]
+    origin = payload.verify_origin or str(request.base_url).rstrip("/")
+    stream_gen = nova_service.stream_nova_chat_events(
+        db,
+        message=payload.message,
+        history=history_dicts,
+        last_jobs=payload.last_jobs,
+        active_exam_id=payload.active_exam_id,
+        verify_origin=origin,
+        current_user=current_user,
+        reasoning_mode=payload.reasoning_mode,
+    )
+    return StreamingResponse(
+        stream_gen,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/ai/nova/memories", tags=["المساعد الذكي AI"], summary="عرض الذاكرة المهنية الدائمة للمستخدم في NOVA 4.0")
+def ai_nova_list_memories(
+    current_user: Optional[UserProfile] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    items = nova_memory_service.list_user_memories(db, current_user, limit=25)
+    return {"signed_in": current_user is not None, "count": len(items), "items": items}
+
+
+@router.post("/ai/nova/memories", tags=["المساعد الذكي AI"], summary="إضافة أو تحديث معلومة في ذاكرة NOVA الدائمة")
+def ai_nova_save_memory(
+    payload: schemas.NovaMemoryCreateIn,
+    current_user: UserProfile = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    saved = nova_memory_service.upsert_user_memory(
+        db,
+        current_user,
+        category=payload.category,
+        memory_key=payload.memory_key,
+        content=payload.content,
+        source="manual",
+    )
+    if not saved:
+        raise HTTPException(status_code=422, detail="يرجى كتابة معلومة مهنية واضحة (بدون كلمات سر أو أرقام سرية).")
+    items = nova_memory_service.list_user_memories(db, current_user, limit=25)
+    return {"saved": saved, "count": len(items), "items": items}
+
+
+@router.delete("/ai/nova/memories/{memory_id}", tags=["المساعد الذكي AI"], summary="حذف معلومة من ذاكرة NOVA الدائمة")
+def ai_nova_delete_memory(
+    memory_id: int,
+    current_user: UserProfile = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    ok = nova_memory_service.delete_user_memory(db, current_user, memory_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="المعلومة غير موجودة في ذاكرتك.")
+    items = nova_memory_service.list_user_memories(db, current_user, limit=25)
+    return {"deleted": True, "count": len(items), "items": items}
 
 
 @router.post("/ai/nova/live-session", tags=["المساعد الذكي AI"], summary="إنشاء جلسة صوتية حية مباشرة على Gemini Live 1 (WebRTC + Ephemeral Token)")
