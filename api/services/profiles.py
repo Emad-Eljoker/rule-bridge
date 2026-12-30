@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import segno
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import ExamAttempt, JobPosting, UserProfile
@@ -754,15 +754,15 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
         if kw not in matched_kw
     ]
 
-    # جلب الشهادات الموثّقة بالـ QR مع توليد رمز QR مصغّر للطباعة
+    # جلب الشهادات الموثّقة بالـ QR مع توليد رمز QR مصغّر للطباعة (مطابقة بالمعرّف أو البريد الإلكتروني معًا)
     certs: List[Dict] = []
     stmt = select(ExamAttempt).where(ExamAttempt.passed.is_(True)).order_by(ExamAttempt.created_at.desc())
+    match_conds = []
     if payload.profile_id:
-        stmt = stmt.where(ExamAttempt.profile_id == payload.profile_id)
-    elif email and "@" in email:
-        stmt = stmt.where(ExamAttempt.candidate_email == email.lower())
-    else:
-        stmt = None
+        match_conds.append(ExamAttempt.profile_id == payload.profile_id)
+    if email and "@" in email:
+        match_conds.append(func.lower(ExamAttempt.candidate_email) == email.lower())
+    stmt = stmt.where(or_(*match_conds)) if match_conds else None
 
     if stmt is not None:
         for att in db.scalars(stmt.limit(6)).all():
@@ -969,6 +969,31 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
         for e in structured_experience
     ]
 
+    # رمز QR احتياطي للتحقق الرقمي / البورتفوليو في حال لم يجتز المستخدم اختبار شهادة بعد
+    qr_target_url = portfolio or linkedin or github or f"{verify_origin}/#/exams"
+    if portfolio:
+        qr_target_label = "Digital Portfolio QR" if lang == "en" else "رمز QR لمعرض الأعمال"
+    elif linkedin:
+        qr_target_label = "LinkedIn Profile QR" if lang == "en" else "رمز QR لحساب LinkedIn"
+    elif github:
+        qr_target_label = "GitHub Profile QR" if lang == "en" else "رمز QR لحساب GitHub"
+    else:
+        qr_target_label = (
+            "RULE BRIDGE Verified Credentials"
+            if lang == "en"
+            else "التحقق الرقمي عبر RULE BRIDGE"
+        )
+    profile_qr = {
+        "label": qr_target_label,
+        "url": qr_target_url,
+        "qr_svg": _mini_qr_svg(qr_target_url),
+        "hint": (
+            "Scan to verify profile & technical credentials"
+            if lang == "en"
+            else "امسح الرمز للتحقق من الملف والشهادات المهنية"
+        ),
+    }
+
     return {
         "target_career_id": career["id"],
         "target_title": target_title,
@@ -1008,5 +1033,6 @@ def generate_tailored_cv(db: Session, payload) -> Dict:
             "experience": flat_experience,
             "structured_experience": structured_experience,
             "verified_certificates": certs,
+            "profile_qr": profile_qr,
         },
     }

@@ -6925,6 +6925,7 @@
     const dir = lang === "ar" ? "rtl" : "ltr";
     const tpl = ["basic_ats", "executive", "harvard", "modern_split"].includes(generated.template) ? generated.template : "basic_ats";
     const certs = cv.verified_certificates || [];
+    const profileQr = cv.profile_qr || null;
     const sProjects = cv.structured_projects || (cv.projects || []).map((p) => ({ name: lang === "en" ? "Project" : "مشروع", tech: "", bullets: [p] }));
     const sExp = cv.structured_experience || (cv.experience || []).map((e) => ({ role: cv.headline, org: "", period: "", bullets: [e] }));
     const skillGroups = cv.skill_groups || [{ group: lang === "en" ? "Skills" : "المهارات", items: cv.skills || [] }];
@@ -6973,17 +6974,6 @@
               <p class="basic-ats-p">${esc(cv.summary)}</p>
             </section>` : ""}
 
-          ${certs.length ? `
-            <section class="basic-ats-sec">
-              <h4 class="basic-ats-sec-title">${esc(BA.certs)}</h4>
-              <ul class="basic-ats-list">
-                ${certs.map((c) => `
-                  <li>
-                    <b>${esc(c.title)}</b> — ${lang === "en" ? "Score:" : "النتيجة:"} ${esc(c.percentage)}%${c.score !== undefined && c.total_questions ? ` (${c.score}/${c.total_questions})` : ""} | ID: ${esc(c.cert_code)} | ${esc(c.issued_at || "")}${c.verify_url ? ` | Verify: ${esc(c.verify_url)}` : ""}
-                  </li>`).join("")}
-              </ul>
-            </section>` : ""}
-
           <section class="basic-ats-sec">
             <h4 class="basic-ats-sec-title">${esc(BA.skills)}</h4>
             ${skillGroups.map((g) => (g.items && g.items.length) ? `
@@ -7024,11 +7014,40 @@
             </div>
           </section>
 
-          ${spoken.length ? `
-            <section class="basic-ats-sec" style="margin-bottom:0">
-              <h4 class="basic-ats-sec-title">${esc(BA.languages)}</h4>
-              <p class="basic-ats-p">${spoken.map(esc).join(" | ")}</p>
-            </section>` : ""}
+          <div class="basic-ats-footer-row">
+            <div class="basic-ats-footer-left">
+              ${spoken.length ? `
+                <section class="basic-ats-sec" style="margin-bottom:${certs.length ? "10px" : "0"}">
+                  <h4 class="basic-ats-sec-title">${esc(BA.languages)}</h4>
+                  <p class="basic-ats-p">${spoken.map(esc).join(" | ")}</p>
+                </section>` : ""}
+
+              ${certs.length ? `
+                <section class="basic-ats-sec" style="margin-bottom:0">
+                  <h4 class="basic-ats-sec-title">${esc(BA.certs)}</h4>
+                  <div class="basic-ats-certs-grid">
+                    ${certs.map((c) => `
+                      <div class="basic-ats-cert-row">
+                        <div class="basic-ats-cert-info">
+                          <b>${esc(c.title)}</b>
+                          <div class="basic-ats-p">${lang === "en" ? "Score:" : "النتيجة:"} ${esc(c.percentage)}%${c.score !== undefined && c.total_questions ? ` (${c.score}/${c.total_questions})` : ""} · ${esc(c.issued_at || "")}</div>
+                          <div class="basic-ats-cert-code" dir="ltr">ID: ${esc(c.cert_code)}${c.verify_url ? ` · ${esc(cvCleanLinkLabel(c.verify_url))}` : ""}</div>
+                        </div>
+                        ${c.qr_svg ? `<div class="basic-ats-qr-box" title="${esc(c.cert_code)}">${c.qr_svg}</div>` : ""}
+                      </div>`).join("")}
+                  </div>
+                </section>` : ""}
+            </div>
+
+            ${(!certs.length && profileQr && profileQr.qr_svg) ? `
+              <div class="basic-ats-profile-qr">
+                <div class="basic-ats-qr-box">${profileQr.qr_svg}</div>
+                <div class="basic-ats-qr-caption">
+                  <b>${esc(profileQr.label)}</b>
+                  <span>${esc(profileQr.hint || "")}</span>
+                </div>
+              </div>` : ""}
+          </div>
         </div>`;
     }
 
@@ -7134,7 +7153,17 @@
               <div class="cv-qr-code" dir="ltr">${esc(c.cert_code)}</div>
             </div>
           </div>`).join("")}
-      </section>` : "";
+      </section>` : ((profileQr && profileQr.qr_svg) ? `
+      <section class="cv-sec">
+        <h4 class="cv-sec-title">${esc(L.certs)}</h4>
+        <div class="cv-qr-card">
+          <div class="cv-qr-mini">${profileQr.qr_svg}</div>
+          <div class="cv-qr-meta">
+            <b>${esc(profileQr.label)}</b>
+            <span>${esc(profileQr.hint || "")}</span>
+          </div>
+        </div>
+      </section>` : "");
 
     if (tpl === "harvard") {
       return `
